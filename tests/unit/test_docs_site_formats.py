@@ -318,6 +318,13 @@ def test_the_seal_table_lists_the_seal_fields():
     assert (REPO / "tests/fixtures/session-seal/v1/vectors.json").is_file()
 
 
+def test_the_hold_rule_is_rule_9_and_on_the_checklist():
+    """The contract tests and the mock store cite "§7 rule 9" by number."""
+    rules = _section(SPEC, "## 7. Batch semantics (cloud binding)")
+    assert "\n9. **A retryable refusal holds what it would strand.**" in rules
+    assert "(§7 rule 9)" in _section(SPEC, "## 10. Server conformance checklist")
+
+
 def test_extra_fields_policy():
     allow = {m.__name__ for _, m in SPEC_TABLES if m.model_config.get("extra") == "allow"}
     assert allow == {"SessionOpenPayload", "SessionClosePayload"}

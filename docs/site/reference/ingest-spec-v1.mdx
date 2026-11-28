@@ -427,7 +427,8 @@ Normative rules:
    element would permanently refuse every action behind it, since
    `HASH_CHAIN_BROKEN` is not retryable. **A dangling `prev_action_hash` is
    never an ingest rejection** (§8.3). The retry of element *k* closes the
-   link; until it does, the discontinuity is data, not an error.
+   link; until it does, the discontinuity is data, not an error. The one
+   exception is rule 9, within a single session.
 4. **Single events are 1-element batches.** There is no separate
    single-envelope endpoint. Everything ADR-009 passes through
    synchronously is a batch of one: `SESSION_OPEN`/`SESSION_CLOSE`,
@@ -452,6 +453,29 @@ Normative rules:
    over-resend harmless.
 8. **The API key never appears in output.** The `Authorization` header MUST
    be redacted from any diagnostic, log record, or exception message.
+9. **A retryable refusal holds what it would strand.** A session takes
+   records only while it is running (§3), so a record can depend on an
+   earlier element of the same request: every record on its session's
+   `SESSION_OPEN`, and the `SESSION_CLOSE` on every record before it. Within
+   one request, after a retryable refusal of a session's `SESSION_OPEN`, the
+   server MUST hold every later element of that session; after a retryable
+   refusal of any other element of a session, it MUST hold that session's
+   `SESSION_CLOSE`. A held element is not processed. It is answered
+   `rejected`, with the refusal's `error_code` and `retryable: true`, so rule
+   7 resends it behind the element that held it, in order. Other sessions in
+   the request are not affected.
+
+   Without the hold, one transient failure costs records for good. The
+   records behind a refused open meet `SESSION_NOT_FOUND`, and a record
+   resent after its session closed meets `SESSION_CLOSED`, and neither is
+   retryable. During `rootsign-admin sync`, which sends a spooled session in
+   one request, the second case also repeats on every later run.
+
+   These are the only dependencies today. A store does not check an action's
+   `decision_id` against the decisions it holds, and approvals do not travel
+   over this binding: `require_approval=True` raises
+   `HiTLUnsupportedBackendError` on it. A change that adds a dependency MUST
+   extend this rule.
 
 ---
 
@@ -800,6 +824,9 @@ A hosted backend conforms to ingest spec v1 when:
       close over a seal (§3.5 and §8.5).
 - [ ] It refuses every record for a closed session with `SESSION_CLOSED`, so
       a sealed session cannot change (§8.5).
+- [ ] After a retryable refusal it holds, unprocessed and retryable, the rest
+      of a session behind a refused `SESSION_OPEN`, and the session's
+      `SESSION_CLOSE` behind any other refused record (§7 rule 9).
 - [ ] It returns `429` with `RATE_LIMITED` and `5xx` with
       `STORE_UNAVAILABLE`/`INTERNAL_ERROR` rather than inventing codes (§5).
 
@@ -829,6 +856,13 @@ answers, listed for review:
 6. **A seal disagreement is kept, not rejected** (§8.5). The store stores its
    own seal and the client's beside it, and the verifier reports the
    difference: the same rule as item 5, applied to the end of a session.
+7. **A retryable refusal holds the session's open and close dependants** (§7
+   rule 9). The client's per-element retry is unchanged; the store answers
+   what it held as retryable. Found when the mock store began enforcing §3's
+   session lifecycle. Holding was chosen over the client sending a session's
+   open and close in requests of their own, which works with any store but
+   costs requests and changes the request boundaries recorded in the
+   published sync-receipt vectors.
 6. **Cloud-mode chain fields are optional additive payload fields** (§8.2),
    not a new event type or a separate header, with the `extra="forbid"`
    forward-compatibility caveat stated in §3.6.

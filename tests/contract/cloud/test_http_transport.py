@@ -143,14 +143,17 @@ class TestWireConformance:
         record that exists nowhere.
         """
         agent_id, session_id = uuid4(), uuid4()
-        envelope = _session(agent_id, session_id, actions=1)[1]
+        opened, envelope = _session(agent_id, session_id, actions=1)[:2]
         envelope["payload"].pop("self_hash", None)  # not sealed by a client
 
-        # Post it directly, bypassing the client's sealer.
+        # Post it directly, bypassing the client's sealer, into an open session
+        # so the seal is the only thing wrong with it.
         async with httpx.AsyncClient(transport=store.transport()) as raw:
-            response = await raw.post(f"{BASE_URL}/ingest", content=json.dumps([envelope]))
+            response = await raw.post(
+                f"{BASE_URL}/ingest", content=json.dumps([opened, envelope], default=str)
+            )
 
-        body = response.json()[0]
+        body = response.json()[1]
         assert body["status"] == "rejected"
         assert body["error_code"] == ErrorCode.HASH_CHAIN_BROKEN.value
 
@@ -336,6 +339,9 @@ class TestPartialBatch:
         """A batch is not atomic (spec §7.3). Element k failing must not move
         elements k+1..n, and the resend must carry only what actually needs
         resending — under the original `event_id`s, so idempotency holds.
+        That is the failure and the session's close, which the store held
+        behind it (spec §7 rule 9): resent alone, the action would meet a
+        closed session.
 
         The rejected element is the *last* action on purpose: see
         `test_a_transient_rejection_orphans_the_actions_behind_it` for why an
@@ -365,33 +371,29 @@ class TestPartialBatch:
 
         assert [r.status for r in responses] == ["accepted"] * len(envelopes)
         assert [r.event_id for r in responses] == [UUID(e["event_id"]) for e in envelopes]
-        assert store.batch_sizes == [len(envelopes), 1], "the whole batch was resent"
+        assert store.batch_sizes == [len(envelopes), 2], "not the failure and its held close"
         assert [p["sequence_number"] for p in store.actions_for(session_id)] == [1, 2, 3, 4]
+        assert "client" not in store.seals[str(session_id)], "the store sealed without it"
 
     async def test_a_non_chain_rejection_does_not_block_its_neighbors(self, store, tmp_path):
         """A rejected SESSION_OPEN must not take the batch down with it.
 
         Nothing in the chain depends on it, so §7.3 applies cleanly: each
-        element succeeds or fails on its own.
+        element succeeds or fails on its own. The store refuses this open
+        because the session is already open (spec §3.1), so the records
+        behind it have a running session to land in.
         """
         agent_id, session_id = uuid4(), uuid4()
         envelopes = _session(agent_id, session_id, actions=3)
-        target = envelopes[0]["event_id"]  # SESSION_OPEN
-
-        original = store._ingest
-
-        def ingest(envelope: dict[str, Any]) -> dict[str, Any]:
-            if envelope["event_id"] == target:
-                return MockIngestStore._reject(target, ErrorCode.SESSION_ALREADY_EXISTS, False)
-            return original(envelope)
-
-        store._ingest = ingest  # type: ignore[method-assign]
         client = _client(store, max_retries=2, spool_dir=str(tmp_path))
+        earlier_open = make_envelope("SESSION_OPEN", agent_id, session_id, {"objective": "first"})
+        assert (await client.handle(earlier_open)).status == "accepted"
 
         responses = await client.handle_batch(envelopes)
         await client.close()
 
         assert responses[0].status == "rejected"
+        assert responses[0].error_code is ErrorCode.SESSION_ALREADY_EXISTS
         assert [r.status for r in responses[1:]] == ["accepted"] * 4
         assert [p["sequence_number"] for p in store.actions_for(session_id)] == [1, 2, 3]
 
@@ -411,7 +413,8 @@ class TestPartialBatch:
 
         So the whole batch lands, and the chain the store ends up holding
         verifies VALID — including the record that was rejected on its first
-        attempt and the three that arrived before it existed.
+        attempt and the three that arrived before it existed. Only the close
+        waits for it (spec §7 rule 9), so the seal covers all four.
         """
         agent_id, session_id = uuid4(), uuid4()
         envelopes = _session(agent_id, session_id, actions=4)
@@ -435,7 +438,8 @@ class TestPartialBatch:
         await client.close()
 
         assert [r.status for r in responses] == ["accepted"] * len(envelopes)
-        assert store.batch_sizes == [len(envelopes), 1], "more than the failure was resent"
+        assert store.batch_sizes == [len(envelopes), 2], "not the failure and its held close"
+        assert "client" not in store.seals[str(session_id)], "the store sealed without it"
         assert client.is_spooling is False
         # Out-of-order arrival, in-order chain: identity travels with the
         # record, so the store's copy is whole once the retry lands.
