@@ -16,6 +16,7 @@ Every RootSign release, newest first, with the changes that matter when you upgr
 
   **Cloud transport (preview)**
 
+  - The ingest specification adds a rule for stores (§7 rule 9): after a transient refusal of a record, a store holds that session's close in the same request, and after one of a session's open, the rest of that session. Without it, a transient failure during `rootsign-admin sync` could leave an action refused for good behind its session's close. ([#121](https://github.com/Providex-AI/rootsign/pull/121))
   - After an outage and `rootsign-admin sync`, a synced action pointed at a decision id the store had never issued: the spool minted one, and sync dropped it so the store minted another. The transport now mints each decision's id, the spool keeps it, and sync sends it; a store keeps the id it is given. ([#117](https://github.com/Providex-AI/rootsign/pull/117))
 </Update>
 

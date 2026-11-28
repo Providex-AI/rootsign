@@ -3,8 +3,9 @@
 Shared by the cloud contract suite (T2.6) and the kill-network integration
 test (T2.7), because two mock stores would drift and the whole value of this
 one is that it is *not* a stub that agrees with whatever it is sent: it
-validates with the real schemas, dedupes by `event_id`, and verifies the
-client's seal the way ADR-013 Decision 1 says a real backend must.
+validates with the real schemas, dedupes by `event_id`, keeps each session's
+lifecycle (spec §3), and verifies the client's seal the way ADR-013
+Decision 1 says a real backend must.
 
 The severable transport is the point of reuse — an outage is the same event
 whether a contract test triggers it in one request or an integration test
@@ -54,7 +55,7 @@ RETRYABLE = [
 
 
 class MockIngestStore:
-    """Minimal ingest backend: validates, dedupes, and *verifies* the seal.
+    """Minimal ingest backend: validates, dedupes, keeps sessions, *verifies* the seal.
 
     Deliberately not a fixture-shaped stub. The one behavior that cannot be
     faked usefully is chain verification — if this accepted any `self_hash`,
@@ -81,6 +82,8 @@ class MockIngestStore:
         #: The store's own seal per closed session, with the client's beside it
         #: under `client` when the two differ (ADR-016 Decision 4).
         self.seals: dict[str, dict[str, Any]] = {}
+        #: Each session this store opened: `running`, then its close status.
+        self.sessions: dict[str, str] = {}
 
     # -- transport --------------------------------------------------------
 
@@ -98,9 +101,50 @@ class MockIngestStore:
 
         batch = json.loads(request.content)
         self.batch_sizes.append(len(batch))
-        return httpx.Response(200, json=[self._ingest(envelope) for envelope in batch])
+        return httpx.Response(200, json=self._answer(batch))
 
     # -- store ------------------------------------------------------------
+
+    def _answer(self, batch: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Answer each element in order, holding what a retryable refusal would strand.
+
+        Spec §7 rule 9. A session's records need it open, and its close must
+        come after them, so after a retryable refusal of a `SESSION_OPEN` the
+        rest of that session in the request is held, and after one of any
+        other record, its `SESSION_CLOSE` is. A held element is not processed:
+        it is answered with the refusal's code and `retryable: true`, and the
+        client's per-element retry resends it behind the record that held it.
+        Without the hold, the resend meets `SESSION_NOT_FOUND` or
+        `SESSION_CLOSED`, neither retryable, and the record is lost.
+        """
+        #: session_id -> (what is held, the refusal that holds it)
+        holds: dict[str, tuple[str, dict[str, Any]]] = {}
+        answers = []
+        for envelope in batch:
+            session_id = str(envelope.get("session_id"))
+            event_type = envelope.get("event_type")
+            held = holds.get(session_id)
+            if held is not None and (
+                held[0] == "session" or event_type == EventType.SESSION_CLOSE.value
+            ):
+                answers.append(self._held(envelope, held[1]))
+                continue
+            answer = self._ingest(envelope)
+            if answer["status"] == "rejected" and answer.get("retryable"):
+                scope = "session" if event_type == EventType.SESSION_OPEN.value else "close"
+                if held is None or held[0] != "session":
+                    holds[session_id] = (scope, answer)
+            answers.append(answer)
+        return answers
+
+    def _held(self, envelope: dict[str, Any], refusal: dict[str, Any]) -> dict[str, Any]:
+        return self._reject(
+            envelope.get("event_id"),
+            ErrorCode(refusal["error_code"]),
+            True,
+            f"held, not processed: event {refusal['event_id']} of this session was refused "
+            "retryably earlier in this request",
+        )
 
     def _ingest(self, envelope: dict[str, Any]) -> dict[str, Any]:
         event_id = envelope.get("event_id")
@@ -119,6 +163,11 @@ class MockIngestStore:
         except Exception as exc:  # noqa: BLE001 - any validation failure is one code
             return self._reject(event_id, ErrorCode.VALIDATION_ERROR, False, str(exc))
 
+        session_id = str(envelope["session_id"])
+        refusal = self._session_refusal(validated.event_type, session_id)
+        if refusal is not None:
+            return self._reject(event_id, *refusal)
+
         if validated.event_type is EventType.ACTION_RECORD:
             broken = self._verify_seal(envelope)
             if broken is not None:
@@ -131,7 +180,10 @@ class MockIngestStore:
         # (spec §3.3). Anything else gets one minted here.
         entity_id = payload.get("action_id") or payload.get("decision_id") or str(uuid4())
         self.entity_ids[event_id] = entity_id
+        if validated.event_type is EventType.SESSION_OPEN:
+            self.sessions[session_id] = "running"
         if validated.event_type is EventType.SESSION_CLOSE:
+            self.sessions[session_id] = payload["status"]
             self._seal_session(envelope)
         return {
             "status": "accepted",
@@ -140,6 +192,36 @@ class MockIngestStore:
             "sequence_number": payload.get("sequence_number"),
             "self_hash": payload.get("self_hash"),
         }
+
+    def _session_refusal(
+        self, event_type: EventType, session_id: str
+    ) -> tuple[ErrorCode, bool, str] | None:
+        """A session opens once and takes records only while running (spec §3).
+
+        The PostgreSQL store's rule (`IngestHandler._require_running_session`),
+        with its messages. It is what keeps a sealed session sealed: after
+        `SESSION_CLOSE`, nothing more can be added to what the seal covers
+        (spec §8.5). Checked after idempotency, so a replayed close still reads
+        as `DUPLICATE_EVENT` and a re-run of `rootsign-admin sync` stays safe.
+        """
+        state = self.sessions.get(session_id)
+        if event_type is EventType.SESSION_OPEN:
+            if state is None:
+                return None
+            return (
+                ErrorCode.SESSION_ALREADY_EXISTS,
+                False,
+                f"session_id={session_id} already exists",
+            )
+        if state is None:
+            return ErrorCode.SESSION_NOT_FOUND, False, f"session_id={session_id} not found"
+        if state != "running":
+            return (
+                ErrorCode.SESSION_CLOSED,
+                False,
+                f"session_id={session_id} is {state!r}, not running",
+            )
+        return None
 
     def _seal_session(self, close: dict[str, Any]) -> None:
         """Seal from what this store holds; never trust the client's (spec §8.3).
