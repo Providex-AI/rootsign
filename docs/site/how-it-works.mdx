@@ -22,7 +22,7 @@ This is the first `ACTION_RECORD` from the [quickstart](/quickstart):
 ```json
 {
   "schema_version": "1.1",
-  "sdk_version": "0.4.0",
+  "sdk_version": "0.5.0",
   "event_type": "ACTION_RECORD",
   "event_id": "74b35690-ad2a-41ac-a3f5-0381fc6c23cc",
   "emitted_at": "2026-11-17T04:21:04.052830+00:00",
@@ -105,7 +105,7 @@ VALID ✓  —  2 records, chain intact
 The JSONL backend writes the seal on the `SESSION_CLOSE` line, PostgreSQL in the session's row, and the cloud transport sends it with the close. The design, and why some fields are left out, is in [ADR-016](https://github.com/Providex-AI/rootsign/blob/main/docs/adr/ADR-016-session-seal.md).
 
 <Info>
-  The seal was added after RootSign 0.4.0. Sessions recorded by 0.4.0 and earlier have none, and on PostgreSQL the seal needs migration 0007 (`rootsign-admin init`).
+  The seal was added in RootSign 0.5.0. Sessions recorded by 0.4.0 and earlier have none, and on PostgreSQL the seal needs migration 0007 (`rootsign-admin init`).
 </Info>
 
 ## What verify does not check

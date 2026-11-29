@@ -1,8 +1,8 @@
 # ADR-016: Session seal — making a session's length and its bounds verifiable
 
 - **Date**: 2026-11 (accepted 2026-11-27; implementation follows v0.4.0)
-- **Status**: Accepted and implemented (#116, #118, #119, #120); ships in the
-  first release after 0.4.0.
+- **Status**: Accepted and implemented (#116, #118, #119, #120); shipped in
+  v0.5.0.
 - **Decider**: Founder
 - **Related**: ADR-001 (canonical action hash, unchanged by this ADR),
   ADR-008 (decision capture), ADR-007 (HiTL approvals), ADR-013 (client-side
