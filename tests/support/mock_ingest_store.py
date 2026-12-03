@@ -138,13 +138,17 @@ class MockIngestStore:
         return answers
 
     def _held(self, envelope: dict[str, Any], refusal: dict[str, Any]) -> dict[str, Any]:
-        return self._reject(
-            envelope.get("event_id"),
-            ErrorCode(refusal["error_code"]),
-            True,
-            f"held, not processed: event {refusal['event_id']} of this session was refused "
-            "retryably earlier in this request",
-        )
+        # The refusal's own code, as sent: it may be one a newer store added.
+        return {
+            "status": "rejected",
+            "event_id": envelope.get("event_id"),
+            "error_code": refusal["error_code"],
+            "error_message": (
+                f"held, not processed: event {refusal['event_id']} of this session was "
+                "refused retryably earlier in this request"
+            ),
+            "retryable": True,
+        }
 
     def _ingest(self, envelope: dict[str, Any]) -> dict[str, Any]:
         event_id = envelope.get("event_id")

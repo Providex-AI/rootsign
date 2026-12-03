@@ -747,6 +747,14 @@ one, or reclassifying an existing code between the retryable and
 non-retryable classes, is MAJOR, because clients have retry behavior compiled
 around the current split.
 
+The same holds for a response field a client does not know (§9.1): it MUST
+ignore the field, not reject the response. RootSign 0.5.0 and earlier do
+neither: they read a response with an unrecognized `error_code` or field as a
+malformed batch, retry it, and spool records the store has already accepted.
+The SDK follows both rules from the release after 0.5.0. A store that may
+answer older clients MUST NOT send a new code or response field to them, so for
+responses the upgrade order is clients first, the reverse of §9.2.
+
 ### 9.4 The canonical hash formula is frozen under this same policy
 
 `compute_action_self_hash` (§8.1, ADR-001) is frozen. **Changing it is a
