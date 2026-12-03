@@ -95,6 +95,8 @@ INCOMPLETE ⚠  —  1 records present and intact, but the chain is missing reco
 The records present verify cleanly; the session's seal proves records are missing from the end. Check for a spooled session that was never synced (`rootsign-admin sync`) or a deleted row.
 ```
 
+On PostgreSQL, which numbers records as it writes them, a write that failed leaves no gap in the chain, so the seal's count is what shows it: the detail reads `1 record(s) missing: the agent counted 3 action(s), the store holds 2`, and the agent's log has a `rootsign ingest failed` line for that call. Sessions recorded by RootSign 0.5.0 counted only the actions the store accepted, so such a loss in them still verifies as `VALID`.
+
 An edit to the session's objective, its close status, a decision or an approval reads as TAMPERED, with a detail line that names what changed:
 
 ```text An edited objective (exit 1)

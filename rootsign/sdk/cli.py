@@ -408,6 +408,17 @@ def _print_result(result) -> None:
                 "The records present verify cleanly, but without a seal records cut from "
                 "the end cannot be ruled out."
             )
+        elif (
+            seal is not None
+            and seal.outcome is SealOutcome.MISSING_AT_END
+            and seal.position_unknown
+        ):
+            advice = (
+                "The records present verify cleanly; the session's seal proves records are "
+                "missing. The store numbers records as it writes them, so it cannot say "
+                "which: check the agent's log for `rootsign ingest failed`, or look for a "
+                "deleted row."
+            )
         elif seal is not None and seal.outcome is SealOutcome.MISSING_AT_END:
             advice = (
                 "The records present verify cleanly; the session's seal proves records are "

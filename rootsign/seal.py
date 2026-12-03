@@ -233,6 +233,9 @@ class SealCheck:
     detail: str
     #: For MISSING_AT_END: the inclusive range of sequences missing at the end.
     missing: tuple[int, int] | None = None
+    #: For MISSING_AT_END from a store that numbers records as it writes them
+    #: (PostgreSQL): how many are missing is known, which ones is not.
+    position_unknown: bool = False
 
     @property
     def sealed(self) -> bool:

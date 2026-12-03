@@ -240,6 +240,19 @@ a choice:
   at record N` under the verdict, or `Seal:     none (...)`, with the headline
   unchanged unless the seal decides the verdict.
 
+After 0.5.0 shipped, a reviewer's question found that Decision 1's premise did
+not hold on PostgreSQL (#124, founder decision 2026-12-03):
+
+- **`final_sequence` counts every action the SDK tried to record.** The SDK
+  counted only actions the store accepted (audit #9), so on PostgreSQL, which
+  numbers records as it writes them, a failed write left no gap and a seal
+  that agreed: the session verified `VALID`. The count now advances on every
+  attempt, so the store holds fewer actions than the seal counts and verify
+  reports `INCOMPLETE`: "N record(s) missing: the agent counted F action(s),
+  the store holds L". It does not say which, because the store's numbering
+  closed the gap. Seals already written are unchanged, and so are their
+  verdicts.
+
 ## Alternatives considered
 
 - **Put session events in the action chain.** Changes ADR-001's formula and

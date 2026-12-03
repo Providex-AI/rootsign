@@ -121,7 +121,7 @@ record for session <session_id> could not be persisted (PermissionError: [Errno 
 
 With the default, `warn`, nothing is raised. RootSign logs the loss at `CRITICAL`, the agent keeps running, and the gap in the chain makes the session verify as INCOMPLETE. See [`ROOTSIGN_ON_RECORD_LOSS`](/reference/configuration#cloud-transport-and-spool).
 
-`rootsign.session()` also raises it, on every backend and whatever `ROOTSIGN_ON_RECORD_LOSS` says, when it cannot open the session: the agent cannot be registered, or the session's first record cannot be written, for example because the data folder is not writable or the database is down. Nothing in the `async with` block runs. A record lost later leaves a gap that verify reports, but a session that never opened leaves no file to show that anything was missed.
+`rootsign.session()` also raises it, on every backend and whatever `ROOTSIGN_ON_RECORD_LOSS` says, when it cannot open the session: the agent cannot be registered, or the session's first record cannot be written, for example because the data folder is not writable or the database is down. Nothing in the `async with` block runs. A record lost later makes the session verify as `INCOMPLETE`: on JSONL and the cloud transport as a gap in the chain, and on PostgreSQL, which numbers records as it writes them, through the session's seal, which counts more actions than the store holds. A session that never opened leaves no file to show that anything was missed.
 
 ```text
 session could not be opened (PermissionError: [Errno 13] Permission denied: '<data_dir>/agents.jsonl'). Nothing was recorded, and the session body did not run.

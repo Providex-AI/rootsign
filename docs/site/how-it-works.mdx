@@ -98,7 +98,7 @@ VALID ✓  —  2 records, chain intact
 
 | The seal covers | So `verify` reports |
 | --- | --- |
-| The number of actions the SDK recorded, and the `self_hash` of the last one | Records cut from the end as `INCOMPLETE` |
+| The number of actions the SDK tried to record, whether or not the store kept them, and the `self_hash` of the last one | Records cut from the end, or a write the store lost, as `INCOMPLETE` |
 | The session's `objective`, `user_id` and agent, and its close status | An edit to either as `TAMPERED` |
 | Each decision record, each approval record, and each action's `authorization_status` and `decision_id` | An edit, a deletion or a re-pointed action as `TAMPERED` |
 
