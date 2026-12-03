@@ -52,7 +52,7 @@ unknown top-level key is a `VALIDATION_ERROR`, not a warning.
 | Field | Type | Constraint | Meaning |
 |---|---|---|---|
 | `schema_version` | string | matches `^\d+\.\d+$` | Wire-format version of this envelope. Emitted as `"1.1"` by the current SDK (`rootsign.ingest.schemas.SCHEMA_VERSION`); `1.0` differs only in lacking the optional fields of §8.2. `1.1` envelopes from later SDKs may also carry `DECISION_RECORD.decision_id` (§3.3) and the `SESSION_CLOSE` seal (§8.5); see §9.1. |
-| `sdk_version` | string | 1 to 64 chars | Emitting SDK's version, from package metadata. Diagnostic only; the store MUST NOT branch on it. |
+| `sdk_version` | string | 1 to 64 chars | Emitting SDK's version, from package metadata. Diagnostic only; the store MUST NOT branch on it, and MAY keep a session's as provenance. |
 | `event_type` | enum | one of the five in §3 | Selects the payload schema. |
 | `event_id` | UUID | none | Idempotency key. Unique per emitted event; a retry of the *same* event reuses it (§6). |
 | `emitted_at` | datetime | ISO 8601, timezone-aware | When the client built the envelope. Client-supplied and therefore untrusted; see §6 on TTL clamping. |

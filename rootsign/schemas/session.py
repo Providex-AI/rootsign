@@ -23,6 +23,7 @@ class SessionCreate(BaseModel):
     start_time: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     end_time: datetime | None = None
     metadata: dict | None = None
+    sdk_version: str | None = Field(default=None, max_length=64)
 
     @model_validator(mode="after")
     def _check_end_after_start(self) -> Self:

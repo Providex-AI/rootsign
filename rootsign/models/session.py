@@ -42,6 +42,9 @@ class AgentSession(Base):
     #: recomputed a seal different from the client's keeps the client's under
     #: `client`, beside its own.
     seal: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    #: The RootSign that recorded the session, from SESSION_OPEN's envelope
+    #: (migration 0008). Provenance only: outside the hash chain and the seal.
+    sdk_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     __table_args__ = (
         Index("ix_sessions_agent_id_status", "agent_id", "status"),

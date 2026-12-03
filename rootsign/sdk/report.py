@@ -130,10 +130,19 @@ def _identity_rows(manifest: dict[str, Any], timeline: dict[str, Any]) -> list[t
         ("Agent", _agent_label(agent)),
         *_registry_row(agent),
         ("Source", f"{source.get('backend', '?')} ({source.get('location', '?')})"),
+        *_recorded_by_row(manifest),
         ("Generated", f"{manifest.get('generated_at', '')} by {manifest.get('generator', '')}"),
         ("Bundle format", str(manifest.get("bundle_version", ""))),
     ]
     return rows
+
+
+def _recorded_by_row(manifest: dict[str, Any]) -> list[tuple[str, str]]:
+    """Which RootSign recorded the session, when the source said."""
+    recorded_by = manifest.get("recorded_by")
+    if not recorded_by:
+        return []
+    return [("Recorded by", f"{recorded_by}, not covered by the hash chain")]
 
 
 def _registry_row(agent: dict[str, Any]) -> list[tuple[str, str]]:

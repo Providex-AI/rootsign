@@ -46,6 +46,7 @@ Each export has its own manifest hash, because the manifest records when it was 
   "bundle_version": "1.0",
   "generator": "<generator>",
   "generated_at": "<generated_at>",
+  "recorded_by": "rootsign 0.3.0",
   "session_id": "22222222-2222-4222-8222-222222222222",
   "agent": {
     "agent_id": "11111111-1111-4111-8111-111111111111"
@@ -74,6 +75,10 @@ Each export has its own manifest hash, because the manifest records when it was 
 
 <ResponseField name="generated_at" type="string">
   When the bundle was written, ISO 8601 with a timezone.
+</ResponseField>
+
+<ResponseField name="recorded_by" type="string">
+  The RootSign that recorded the session, such as `rootsign 0.5.0`, as the session's own records say: the `SESSION_OPEN` line of a JSONL file, or the session's row in PostgreSQL. It is not covered by the hash chain or the seal. Present only when the source says: PostgreSQL sessions opened before migration 0008 (`rootsign-admin init` after upgrading) have no version.
 </ResponseField>
 
 <ResponseField name="session_id" type="string">
