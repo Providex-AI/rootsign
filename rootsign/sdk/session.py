@@ -20,6 +20,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from rootsign._version import SDK_VERSION
+from rootsign.errors import RecordPersistenceError
 from rootsign.ingest.schemas import SCHEMA_VERSION, ErrorCode, EventType
 from rootsign.sdk.client import IngestClient
 from rootsign.sdk.context import SessionContext
@@ -240,7 +241,9 @@ async def session(
                     flush_err,
                 )
         # Best-effort SESSION_CLOSE — log but never swallow the original
-        # exception from inside the `with` body.
+        # exception from inside the `with` body. Under ON_RECORD_LOSS=fail a
+        # close that was lost is raised once the body has finished cleanly.
+        lost_close = None
         try:
             response = await client.handle(
                 {
@@ -255,6 +258,13 @@ async def session(
                 }
             )
             _warn_if_refused(response, f"SESSION_CLOSE for session {ctx.session_id}")
+        except RecordPersistenceError as lost:
+            lost_close = lost
+            logger.warning(
+                "rootsign SESSION_CLOSE could not be persisted for session %s: %s",
+                ctx.session_id,
+                lost,
+            )
         except Exception as close_err:  # noqa: BLE001
             logger.warning(
                 "rootsign SESSION_CLOSE emit failed for session %s: %s",
@@ -265,3 +275,5 @@ async def session(
         # one outlives the session by contract.
         if owns_client:
             await facade._maybe_close(client)
+        if lost_close is not None and close_status == "completed":
+            raise lost_close

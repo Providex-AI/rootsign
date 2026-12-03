@@ -16,6 +16,7 @@ import pytest
 from sqlalchemy import text
 
 import rootsign
+from rootsign.errors import RecordPersistenceError
 from rootsign.sdk.chain import verify_session
 from rootsign.sdk.cli import _print_result
 from rootsign.sdk.client import LocalIngestClient
@@ -99,3 +100,40 @@ async def test_a_session_with_no_loss_is_unchanged(clean_db, seeded_agent):
 
     result = await verify_session(session_id, clean_db, require_seal=True)
     assert result.verdict is Verdict.VALID and result.seal.detail == "sealed at record 3"
+
+
+async def test_under_on_record_loss_fail_the_agent_stops(clean_db, seeded_agent):
+    """The write fails inside the store, so the client raises RecordPersistenceError."""
+    client = LocalIngestClient(db=clean_db, on_record_loss="fail")
+    real_handle, actions, ran = client._handler.handle, [], []
+
+    async def handle(envelope):
+        if envelope.get("event_type") == "ACTION_RECORD":
+            actions.append(envelope)
+            if len(actions) == 2:
+                raise ConnectionError("database connection dropped")
+        return await real_handle(envelope)
+
+    client._handler.handle = handle
+    with pytest.raises(RecordPersistenceError, match="ConnectionError: database connection"):
+        async with rootsign.session(agent_id=seeded_agent.agent_id, client=client) as ctx:
+
+            @rootsign.trace(ingest_client=client, session_context=ctx)
+            async def pay(n: int) -> str:
+                ran.append(n)
+                return f"paid {n}"
+
+            for n in (1, 2, 3):
+                await pay(n)
+    await clean_db.commit()
+
+    assert ran == [1, 2], "the third call never ran"
+    status = (
+        await clean_db.execute(
+            text("SELECT status FROM sessions WHERE session_id = :s"), {"s": ctx.session_id}
+        )
+    ).scalar_one()
+    assert status == "failed"
+    result = await verify_session(ctx.session_id, clean_db)
+    assert result.verdict is Verdict.INCOMPLETE
+    assert result.error == "1 record(s) missing: the agent counted 2 action(s), the store holds 1"

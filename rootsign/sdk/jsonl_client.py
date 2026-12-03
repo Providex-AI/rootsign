@@ -60,7 +60,7 @@ from rootsign.chain_state import ChainRegistry, new_record_id
 from rootsign.seal import ACTION_SEAL_FIELDS, compute_seal, jsonl_session_facts, total_actions
 from rootsign.ingest.idempotency import IdempotencyStore
 from rootsign.ingest.schemas import ErrorCode, EventType, IngestResponse
-from rootsign.sdk.client import IngestClient
+from rootsign.sdk.client import IngestClient, _FailsOnRecordLoss
 
 logger = logging.getLogger("rootsign.sdk.jsonl_client")
 
@@ -75,7 +75,7 @@ _CHAIN_CRITICAL = {
 }
 
 
-class JsonlIngestClient(IngestClient):
+class JsonlIngestClient(_FailsOnRecordLoss, IngestClient):
     """Append-only JSONL local backend. See ADR-011."""
 
     def __init__(
@@ -86,7 +86,9 @@ class JsonlIngestClient(IngestClient):
         idempotency: IdempotencyStore | None = None,
         chains: ChainRegistry | None = None,
         seal_sessions: bool = True,
+        on_record_loss: str | None = None,
     ) -> None:
+        self._set_on_record_loss(on_record_loss)
         if fsync not in _FSYNC_MODES:
             raise ValueError(f"ROOTSIGN_JSONL_FSYNC must be one of {_FSYNC_MODES}, got {fsync!r}")
         self._data_dir = Path(data_dir if data_dir is not None else DEFAULT_DATA_DIR).expanduser()
@@ -115,6 +117,13 @@ class JsonlIngestClient(IngestClient):
         return self._data_dir / "sessions" / f"{session_id}.jsonl"
 
     async def handle(self, envelope: dict[str, Any]) -> IngestResponse:
+        try:
+            return await self._handle(envelope)
+        except Exception as exc:
+            self._raise_if_lost(envelope, exc)
+            raise
+
+    async def _handle(self, envelope: dict[str, Any]) -> IngestResponse:
         event_id = UUID(str(envelope["event_id"]))
         event_type = envelope["event_type"]
         session_id = str(envelope["session_id"])

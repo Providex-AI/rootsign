@@ -8,6 +8,10 @@ keywords: ["changelog", "release notes", "rootsign releases", "upgrade", "v0.4.0
 Every RootSign release, newest first, with the changes that matter when you upgrade. Each entry links to the full release notes on GitHub. When changes are merged on `main` but not yet released, an Unreleased entry at the top lists them, and the pages on this site already describe that behaviour with a note naming the release that changed it.
 
 <Update label="Unreleased" description="Merged since v0.5.0">
+  **Recording**
+
+  - `ROOTSIGN_ON_RECORD_LOSS=fail` applies on JSONL and PostgreSQL too: a write that fails raises `RecordPersistenceError` from the call whose record was lost, so the agent stops instead of running on with a hole in its evidence. On every backend, a session close that could not be stored is now raised when the `async with` block ends; it was only logged. The default, `warn`, is unchanged. ([#125](https://github.com/Providex-AI/rootsign/pull/125))
+
   **Fixes**
 
   - On PostgreSQL, a tool call whose record could not be written left no trace that `rootsign verify` could see: the store numbers records as it writes them, and the SDK counted only the actions the store accepted, so the session verified `VALID` and sealed. The SDK now counts every action it tries to record, and such a session verifies `INCOMPLETE`: "1 record(s) missing: the agent counted 3 action(s), the store holds 2". Sessions recorded by 0.5.0 are unchanged. ([#124](https://github.com/Providex-AI/rootsign/pull/124))

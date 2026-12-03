@@ -129,12 +129,14 @@ These have no `ROOTSIGN_` prefix. They apply with `ROOTSIGN_BACKEND=postgres`, t
 </ResponseField>
 
 <ResponseField name="ROOTSIGN_ON_RECORD_LOSS" type="warn | fail" default="warn">
-  What the cloud transport does when a record can be neither sent nor spooled, for example because the endpoint is down and the disk is full.
+  What RootSign does when a record cannot be stored: on JSONL and PostgreSQL when the write fails, and on the cloud transport when the record can be neither sent nor spooled, for example because the endpoint is down and the disk is full. A store that refuses a record has answered, so a refusal is logged at WARNING and is not a loss.
 
   | Value | Behaviour |
   | --- | --- |
-  | `warn` | Log at CRITICAL, keep the agent running, and leave a gap in the chain that verifies as INCOMPLETE. |
-  | `fail` | Raise `RecordPersistenceError` into the tool call, for deployments that prefer a stopped agent to a missing record. |
+  | `warn` | Log the loss (WARNING on JSONL and PostgreSQL, CRITICAL on the cloud transport) and keep the agent running. The session verifies as INCOMPLETE. |
+  | `fail` | Raise `RecordPersistenceError` from the call whose record was lost, for deployments that prefer a stopped agent to a missing record. The tool itself has already run. A lost session close is raised when the `async with` block ends, unless the block is already raising an error of its own. |
+
+  With `ROOTSIGN_BUFFERED=true`, a tool call's record is written after the call returns, so a lost one is logged, not raised. In RootSign 0.5.0 and earlier, this setting applied to the cloud transport only, and a lost session close was always logged.
 
   Approval records never follow this setting: if one cannot be stored, the held tool does not run and `HiTLPersistenceError` is raised. See [Errors](/reference/errors).
 </ResponseField>

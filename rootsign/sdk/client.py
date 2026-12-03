@@ -56,7 +56,44 @@ class IngestClient(ABC):
         raise NotImplementedError
 
 
-class LocalIngestClient(IngestClient):
+class _FailsOnRecordLoss:
+    """`ROOTSIGN_ON_RECORD_LOSS` for a backend with no spool to fall back on.
+
+    On JSONL and PostgreSQL, a write that raised is a lost record. Under the
+    default, `warn`, the caller logs it and the session verifies INCOMPLETE;
+    `fail` raises `RecordPersistenceError` so the agent stops. The cloud
+    transport does the same for a record it can neither send nor spool
+    (ADR-013 Decision 4a). A refusal is not a loss: the store answered.
+    """
+
+    _on_record_loss: str | None = None
+
+    @property
+    def on_record_loss(self) -> str:
+        """`warn` (log the lost record) or `fail` (raise)."""
+        if self._on_record_loss is None:
+            from rootsign.sdk.config import SDKSettings
+
+            self._on_record_loss = SDKSettings().ON_RECORD_LOSS
+        return self._on_record_loss
+
+    def _set_on_record_loss(self, value: str | None) -> None:
+        if value is not None and value not in ("warn", "fail"):
+            raise ValueError(f"on_record_loss must be 'warn' or 'fail', got {value!r}")
+        self._on_record_loss = value
+
+    def _raise_if_lost(self, envelope: dict[str, Any], exc: Exception) -> None:
+        if self.on_record_loss != "fail":
+            return
+        from rootsign.errors import RecordPersistenceError
+
+        raise RecordPersistenceError(
+            f"record for session {envelope.get('session_id')} could not be persisted "
+            f"({type(exc).__name__}: {_log_safe(exc)}) and ROOTSIGN_ON_RECORD_LOSS=fail"
+        ) from exc
+
+
+class LocalIngestClient(_FailsOnRecordLoss, IngestClient):
     """In-process transport — calls IngestHandler directly. Phase 1 default.
 
     Phase 0's IngestHandler takes a (db, idempotency) pair. We own an
@@ -69,7 +106,9 @@ class LocalIngestClient(IngestClient):
         self,
         db: AsyncSession,
         idempotency: IdempotencyStore | None = None,
+        on_record_loss: str | None = None,
     ) -> None:
+        self._set_on_record_loss(on_record_loss)
         if db is None:
             raise ValueError(
                 "LocalIngestClient requires a db session. Pass an AsyncSession "
@@ -109,11 +148,15 @@ class LocalIngestClient(IngestClient):
         return self._idempotency
 
     async def handle(self, envelope: dict[str, Any]) -> IngestResponse:
-        async with self._handle_lock:
-            return await self._handler.handle(envelope)
+        try:
+            async with self._handle_lock:
+                return await self._handler.handle(envelope)
+        except Exception as exc:
+            self._raise_if_lost(envelope, exc)
+            raise
 
 
-class ManagedLocalIngestClient(IngestClient):
+class ManagedLocalIngestClient(_FailsOnRecordLoss, IngestClient):
     """Postgres transport that owns its own AsyncSession per record (ADR-012).
 
     `LocalIngestClient` takes a caller-supplied `AsyncSession` and never
@@ -141,7 +184,9 @@ class ManagedLocalIngestClient(IngestClient):
         self,
         session_factory: Any | None = None,
         idempotency: IdempotencyStore | None = None,
+        on_record_loss: str | None = None,
     ) -> None:
+        self._set_on_record_loss(on_record_loss)
         self._session_factory = session_factory
         self._idempotency = idempotency if idempotency is not None else IdempotencyStore()
         # Serializes handle() calls so two concurrent tool calls can't
@@ -167,13 +212,19 @@ class ManagedLocalIngestClient(IngestClient):
 
     async def handle(self, envelope: dict[str, Any]) -> IngestResponse:
         factory = self._factory()
-        async with self._handle_lock:
-            async with factory() as db:
-                response = await LocalIngestClient(db=db, idempotency=self._idempotency).handle(
-                    envelope
-                )
-                await db.commit()
-                return response
+        try:
+            async with self._handle_lock:
+                async with factory() as db:
+                    # The commit can fail too, so the loss is decided here.
+                    inner = LocalIngestClient(
+                        db=db, idempotency=self._idempotency, on_record_loss="warn"
+                    )
+                    response = await inner.handle(envelope)
+                    await db.commit()
+                    return response
+        except Exception as exc:
+            self._raise_if_lost(envelope, exc)
+            raise
 
 
 # ---------------------------------------------------------------------------
@@ -591,8 +642,14 @@ class HttpIngestClient(IngestClient):
             # rather than starting a second chain (T2.3 adoption).
             # The spool adopts the seal this client puts on each close: only
             # this client saw the whole session (ADR-016).
+            # `warn`: a failed spool write must reach this client as the
+            # OSError it is, which keeps the loss ledger and decides
+            # ON_RECORD_LOSS for the record itself.
             self._spool = JsonlIngestClient(
-                data_dir=self.spool_dir, chains=self._chains, seal_sessions=False
+                data_dir=self.spool_dir,
+                chains=self._chains,
+                seal_sessions=False,
+                on_record_loss="warn",
             )
         return self._spool
 
@@ -934,7 +991,9 @@ def get_ingest_client(
         # ADR-011 default: zero-dependency append-only local backend. Needs no db.
         from rootsign.sdk.jsonl_client import JsonlIngestClient
 
-        client: IngestClient = JsonlIngestClient(data_dir=s.DATA_DIR, fsync=s.JSONL_FSYNC)
+        client: IngestClient = JsonlIngestClient(
+            data_dir=s.DATA_DIR, fsync=s.JSONL_FSYNC, on_record_loss=s.ON_RECORD_LOSS
+        )
     elif s.BACKEND == "cloud":
         # Raises RootSignCloudExtraRequired when `httpx` is absent — the
         # actionable-error twin of the postgres branch below (ADR-013 D2).
@@ -957,7 +1016,7 @@ def get_ingest_client(
         # ADR-011). Translate a missing-extra ModuleNotFoundError into an
         # actionable error naming the install command.
         try:
-            client = LocalIngestClient(db=db)
+            client = LocalIngestClient(db=db, on_record_loss=s.ON_RECORD_LOSS)
         except ModuleNotFoundError as exc:
             from rootsign.errors import RootSignPostgresExtraRequired
 
