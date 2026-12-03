@@ -245,7 +245,8 @@ The versioning policy that governs this lives in §9.
 
 ## 4. Responses
 
-`IngestResponse`: one shape for accept and reject, `extra="forbid"`.
+`IngestResponse`: one shape for accept and reject. A store builds it with no
+field outside this table; a client ignores one it does not know (§9.3).
 
 | Field | Type | Present when |
 |---|---|---|
@@ -257,6 +258,7 @@ The versioning policy that governs this lives in §9.
 | `error_code` | `ErrorCode` \| null | rejected |
 | `error_message` | string \| null | rejected; human-readable detail |
 | `retryable` | bool \| null | rejected; §5 |
+| `error_details` | list \| null | optional; the machine-readable reasons for a rejection |
 
 Rules:
 
@@ -267,6 +269,20 @@ Rules:
   remote input when logging it (route it through the SDK's log-safety
   guard, since a remote endpoint is exactly the injection source it exists
   for).
+- `error_details` is the machine-readable form of a rejection's reasons. On
+  `VALIDATION_ERROR` the RootSign store sends one entry per field that
+  failed; other rejections omit it. Each entry has:
+  - `field`: the dotted path from the envelope root, such as
+    `schema_version` or `payload.objective`, or `payload` or `envelope` for
+    an error on the object as a whole;
+  - `type`: a short kind, such as `missing` or `string_too_long`. The set
+    is open: treat a kind you do not know like any other;
+  - `reason`: human-readable text.
+
+  An entry never carries the submitted value. A client MUST NOT require
+  `error_details`, and MUST ignore keys inside an entry that it does not
+  know. RootSign 0.5.0 and earlier reject a response that carries it, so a
+  store MUST NOT send it to them.
 - An accepted `ACTION_RECORD` MUST return `sequence_number` and
   `self_hash`. In the cloud binding these echo the values the client sent
   (§8), which is how a client detects that it and the server disagree.

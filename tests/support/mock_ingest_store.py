@@ -20,6 +20,7 @@ from typing import Any
 from uuid import uuid4
 
 import httpx
+from pydantic import ValidationError
 
 from rootsign.hashing import compute_action_self_hash
 from rootsign.seal import ACTION_SEAL_FIELDS, compute_seal, jsonl_session_facts, total_actions
@@ -28,6 +29,7 @@ from rootsign.ingest.schemas import (
     ErrorCode,
     EventType,
     IngestEnvelope,
+    validation_details,
 )
 
 #: Rejections the store decides deterministically — resending changes nothing,
@@ -137,6 +139,20 @@ class MockIngestStore:
             answers.append(answer)
         return answers
 
+    def _refuse_invalid(
+        self, event_id: Any, exc: ValidationError, where: str, root: str
+    ) -> dict[str, Any]:
+        """VALIDATION_ERROR with its reasons, never the submitted values (spec §4)."""
+        details = validation_details(exc, root)
+        answer = self._reject(
+            event_id,
+            ErrorCode.VALIDATION_ERROR,
+            False,
+            f"{where} validation failed: " + "; ".join(f"{d.field}: {d.reason}" for d in details),
+        )
+        answer["error_details"] = [detail.model_dump() for detail in details]
+        return answer
+
     def _held(self, envelope: dict[str, Any], refusal: dict[str, Any]) -> dict[str, Any]:
         # The refusal's own code, as sent: it may be one a newer store added.
         return {
@@ -163,9 +179,14 @@ class MockIngestStore:
 
         try:
             validated = IngestEnvelope.model_validate(envelope)
-            PAYLOAD_SCHEMAS[validated.event_type].model_validate(envelope["payload"])
+        except ValidationError as exc:
+            return self._refuse_invalid(event_id, exc, "envelope", "")
         except Exception as exc:  # noqa: BLE001 - any validation failure is one code
             return self._reject(event_id, ErrorCode.VALIDATION_ERROR, False, str(exc))
+        try:
+            PAYLOAD_SCHEMAS[validated.event_type].model_validate(envelope["payload"])
+        except ValidationError as exc:
+            return self._refuse_invalid(event_id, exc, "payload", "payload")
 
         session_id = str(envelope["session_id"])
         refusal = self._session_refusal(validated.event_type, session_id)

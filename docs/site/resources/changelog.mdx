@@ -20,6 +20,10 @@ Every RootSign release, newest first, with the changes that matter when you upgr
 
   - The source package on PyPI leaves out the docs videos, screenshots and the README's GIF, which the docs site and GitHub serve: 8.8 MB down to about 1 MB. The wheel is unchanged. ([#127](https://github.com/Providex-AI/rootsign/pull/127))
 
+  **Ingest specification**
+
+  - A rejection can say which fields failed and why, in a form a client can read: `error_details`, a list of `{field, type, reason}` such as `{"field": "payload.objective", "type": "string_too_long", ...}`. The RootSign store sends it on `VALIDATION_ERROR`, and it never carries the submitted value. It is optional; RootSign 0.5.0 and earlier reject a response that carries it, so a store must not send it to them. ([#131](https://github.com/Providex-AI/rootsign/pull/131))
+
   **Fixes**
 
   - The cloud transport reads a response from a newer store as the ingest specification says it must: a response field it does not know is ignored, and an error code it does not know is treated by the `retryable` flag the store sent, with the code kept in the message. It read either as a malformed batch, and retried and spooled records the store had already accepted. ([#129](https://github.com/Providex-AI/rootsign/pull/129))
