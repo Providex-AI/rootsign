@@ -35,6 +35,12 @@ CLIPS = {
 CHECKED = ("rootsign ", "rootsign-admin ", "pip ", "python ")
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 MAX_BYTES = 5_000_000
+# The PyPI source package leaves the media out (pyproject.toml); a checkout has
+# no PKG-INFO, so a video missing from the repo still fails here.
+MEDIA_LEFT_OUT = pytest.mark.skipif(
+    (REPO / "PKG-INFO").exists() and not VIDEOS.exists(),
+    reason="the PyPI source package leaves the docs media out",
+)
 
 
 def _normalise(command: str) -> str:
@@ -98,6 +104,7 @@ def test_every_tape_records_to_the_video_its_page_embeds() -> None:
         assert target in outputs or target in render, f"nothing renders {target}"
 
 
+@MEDIA_LEFT_OUT
 def test_video_files_are_the_ones_the_pages_use_and_small() -> None:
     used = {video for video, _ in CLIPS.values()}
     on_disk = {path.name for path in VIDEOS.iterdir() if not path.name.startswith(".")}
@@ -108,6 +115,7 @@ def test_video_files_are_the_ones_the_pages_use_and_small() -> None:
         assert len(data) < MAX_BYTES, f"{name} is {len(data):,} bytes; keep clips under 5 MB"
 
 
+@MEDIA_LEFT_OUT
 def test_readme_gif_is_the_quickstart_clip() -> None:
     """GitHub and PyPI cannot play an MP4 from the repo, so the README shows a GIF of it."""
     gif = REPO / "docs" / "demo.gif"
@@ -115,3 +123,20 @@ def test_readme_gif_is_the_quickstart_clip() -> None:
     assert gif.stat().st_size < MAX_BYTES
     assert "docs/site/videos/quickstart.mp4" in (TAPES / "render.sh").read_text(encoding="utf-8")
     assert "docs/demo.gif" in (TAPES / "render.sh").read_text(encoding="utf-8")
+
+
+def test_large_docs_media_stays_out_of_the_source_package() -> None:
+    """A new video or screenshot must not put megabytes back into the PyPI sdist."""
+    import tomllib
+
+    pyproject = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
+    excluded = pyproject["tool"]["hatch"]["build"]["targets"]["sdist"]["exclude"]
+    prefixes = [entry.lstrip("/") for entry in excluded]
+    large = [
+        path.relative_to(REPO).as_posix()
+        for path in (REPO / "docs").rglob("*")
+        if path.is_file() and path.stat().st_size > 200_000
+    ]
+    shipped = [p for p in large if not any(p == x or p.startswith(x + "/") for x in prefixes)]
+    assert large, "no large docs media found; is this test looking in the right place?"
+    assert shipped == [], f"large docs files the sdist would include: {shipped}"

@@ -84,6 +84,16 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["rootsign"]
 
+# The PyPI source package leaves out the docs media: about 8 MB of videos, the
+# README's GIF and screenshots, which the docs site and GitHub serve. PyPI's
+# README loads the GIF from GitHub. Tests that read the media skip without it.
+[tool.hatch.build.targets.sdist]
+exclude = [
+  "/docs/site/videos",
+  "/docs/site/images",
+  "/docs/demo.gif",
+]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
