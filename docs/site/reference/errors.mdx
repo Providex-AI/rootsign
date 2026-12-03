@@ -113,13 +113,13 @@ It is a subclass of `RecordPersistenceError`, so `except RecordPersistenceError`
 
 ### RecordPersistenceError
 
-A record could not be stored anywhere, and you set `ROOTSIGN_ON_RECORD_LOSS=fail`. Raised by the cloud transport when the endpoint is unreachable and the spool cannot be written. It can come from the call that writes the record: opening the session, a tool call, or closing the session.
+A record could not be stored, and you set `ROOTSIGN_ON_RECORD_LOSS=fail`. Raised on JSONL and PostgreSQL when a write fails, and by the cloud transport when the endpoint is unreachable and the spool cannot be written. It can come from the call that writes the record: opening the session, a tool call, or closing the session. A lost close is raised when the `async with` block ends, unless the block is already raising an error of its own.
 
 ```text
 record for session <session_id> could not be persisted (PermissionError: [Errno 13] Permission denied: '<spool_dir>/sessions') and ROOTSIGN_ON_RECORD_LOSS=fail
 ```
 
-With the default, `warn`, nothing is raised. RootSign logs the loss at `CRITICAL`, the agent keeps running, and the gap in the chain makes the session verify as INCOMPLETE. See [`ROOTSIGN_ON_RECORD_LOSS`](/reference/configuration#cloud-transport-and-spool).
+With the default, `warn`, nothing is raised. RootSign logs the loss, the agent keeps running, and the session verifies as INCOMPLETE. See [`ROOTSIGN_ON_RECORD_LOSS`](/reference/configuration#cloud-transport-and-spool).
 
 `rootsign.session()` also raises it, on every backend and whatever `ROOTSIGN_ON_RECORD_LOSS` says, when it cannot open the session: the agent cannot be registered, or the session's first record cannot be written, for example because the data folder is not writable or the database is down. Nothing in the `async with` block runs. A record lost later makes the session verify as `INCOMPLETE`: on JSONL and the cloud transport as a gap in the chain, and on PostgreSQL, which numbers records as it writes them, through the session's seal, which counts more actions than the store holds. A session that never opened leaves no file to show that anything was missed.
 

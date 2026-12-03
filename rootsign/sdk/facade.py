@@ -366,7 +366,9 @@ def _build_client(config: _InitConfig) -> IngestClient:
         # a per-record session/transaction (see ManagedLocalIngestClient).
         from rootsign.sdk.client import ManagedLocalIngestClient
 
-        client: IngestClient = ManagedLocalIngestClient()
+        client: IngestClient = ManagedLocalIngestClient(
+            on_record_loss=config.settings.ON_RECORD_LOSS
+        )
         if config.settings.BUFFERED:
             from rootsign.sdk.buffered_client import BufferedIngestClient
 

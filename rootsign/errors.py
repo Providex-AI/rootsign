@@ -174,14 +174,16 @@ class EscalationDepthExceededError(RootSignError):
 
 
 class RecordPersistenceError(RootSignError):
-    """A record could not be persisted anywhere — wire down *and* spool unwritable.
+    """A record could not be persisted: a write that failed on JSONL or PostgreSQL,
+    or, on the cloud transport, the wire down *and* the spool unwritable.
 
     The bottom rung of ADR-013 Decision 4a's ladder. Telemetry does **not**
     raise this by default: ADR-002's isolation rule holds, the record drops
-    with accounting (CRITICAL + loss ledger + a hash-evident gap), and the
-    agent keeps running. Setting ``ROOTSIGN_ON_RECORD_LOSS=fail`` opts the
-    telemetry path into raising it instead — for deployments whose auditor
-    prefers a halted agent to an incomplete record.
+    with accounting (a log line, and a gap in the chain or, on PostgreSQL, a
+    seal that counts more actions than the store holds), and the agent keeps
+    running. Setting ``ROOTSIGN_ON_RECORD_LOSS=fail`` opts the telemetry path
+    into raising it instead — for deployments whose auditor prefers a halted
+    agent to an incomplete record.
 
     Its HiTL subclass is *always* raised, regardless of that setting. So is
     this class when `rootsign.session()` cannot open a session at all (the
