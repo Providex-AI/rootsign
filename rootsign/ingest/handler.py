@@ -56,6 +56,21 @@ logger = logging.getLogger("rootsign.ingest")
 SUPPORTED_SCHEMA_MAJOR = "1"
 
 
+def _validation_problems(exc: ValidationError, where: str) -> str:
+    """`field: reason; ...` for a refusal message, without the submitted values.
+
+    Pydantic's `errors()` carries each offending `input`, which here is the
+    record's own contents, and a link to its docs. The message goes back over
+    the wire and the SDK logs it at WARNING, so a refused record's objective,
+    user ID or tool arguments would reach the logs although the record was never
+    stored. The SDK's own validation messages use the same form.
+    """
+    return "; ".join(
+        f"{'.'.join(str(part) for part in error['loc']) or where}: {error['msg']}"
+        for error in exc.errors(include_input=False, include_url=False)
+    )
+
+
 class IngestHandler:
     def __init__(self, db: AsyncSession, idempotency: IdempotencyStore) -> None:
         self.db = db
@@ -77,7 +92,7 @@ class IngestHandler:
             return IngestResponse.rejected(
                 event_id=event_id,
                 error_code=ErrorCode.VALIDATION_ERROR,
-                error_message=f"envelope validation failed: {e.errors()}",
+                error_message=f"envelope validation failed: {_validation_problems(e, 'envelope')}",
                 retryable=False,
             )
 
@@ -132,7 +147,7 @@ class IngestHandler:
             return IngestResponse.rejected(
                 event_id=env.event_id,
                 error_code=ErrorCode.VALIDATION_ERROR,
-                error_message=f"payload validation failed: {e.errors()}",
+                error_message=f"payload validation failed: {_validation_problems(e, 'payload')}",
                 retryable=False,
             )
 
