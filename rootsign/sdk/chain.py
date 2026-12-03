@@ -158,6 +158,17 @@ async def verify_session(session_id: UUID, db: Any, *, require_seal: bool = Fals
         return _with_seal(result, None, seal, require_seal=require_seal)
     facts = await session_facts(db, session, status=session.status)
     check = check_seal(seal, facts)
+    if check.outcome is SealOutcome.MISSING_AT_END:
+        # This store numbers records as it writes them, so a write that failed
+        # leaves no gap: the seal's count says records are missing, not where.
+        counted, held = seal["final_sequence"], facts.chain_length
+        check = SealCheck(
+            SealOutcome.MISSING_AT_END,
+            f"{counted - held} record(s) missing: the agent counted {counted} action(s), "
+            f"the store holds {held}",
+            missing=check.missing,
+            position_unknown=True,
+        )
     if check.sealed:
         check = check_client_seal(client, facts) or check
     return _with_seal(result, check, seal, require_seal=require_seal)

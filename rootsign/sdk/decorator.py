@@ -491,21 +491,6 @@ async def _try_ingest(
         }
         response = await client.handle(envelope)
         _warn_if_refused(response, f"ACTION_RECORD for tool {tool_name!r}")
-        # audit #9: advance the SDK counter ONLY when the store accepted the
-        # ACTION_RECORD, so SESSION_CLOSE's total_actions (ctx.current_sequence)
-        # matches the store's action_count and the AC-3.11 reconciliation
-        # warning doesn't fire spuriously on a failed/rejected ingest. The
-        # counter is never transmitted — the store assigns the authoritative
-        # sequence_number under its session lock and returns it below.
-        #
-        # ADR-009 Decision 3: "buffered" also advances. BufferedIngestClient
-        # returns status="buffered" for an auto-authorized ACTION_RECORD it
-        # queued instead of sending. The record has optimistically landed from
-        # the SDK's view, so total_actions stays accurate without waiting on the
-        # async flush. Accepted risk: over-counts if that flush later exhausts
-        # its retries and discards — tolerated by the never-crash contract.
-        if response is not None and response.status in ("accepted", "buffered"):
-            await ctx.next_sequence()
         logger.debug(
             "ACTION_RECORD tool=%s status=%s ingest=%s store_seq=%s",
             _log_safe(tool_name),
@@ -529,6 +514,16 @@ async def _try_ingest(
             _log_safe(ingest_err),
         )
         return None
+    finally:
+        # Count every attempt, whatever the store did with it (ADR-016
+        # amendment). SESSION_CLOSE's total_actions is the seal's
+        # final_sequence: the SDK's own count of the actions the session had,
+        # which the store must not get to decide. Counting only what the store
+        # accepted (audit #9) let PostgreSQL, which numbers records as it
+        # writes them, lose a write with no gap in the chain and a seal that
+        # agreed. Now the store holds fewer actions than the seal counts and
+        # verify reports INCOMPLETE. "buffered" counts too (ADR-009 Decision 3).
+        await ctx.next_sequence()
 
 
 async def _emit_hitl_action(

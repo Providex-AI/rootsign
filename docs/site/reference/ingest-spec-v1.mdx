@@ -614,7 +614,7 @@ it. The **seal** (ADR-016) is written on `SESSION_CLOSE` and covers all three:
 | Field | Value |
 |---|---|
 | `version` | `1` |
-| `final_sequence` | the number of actions the SDK recorded (`metadata.total_actions`), not the store's count |
+| `final_sequence` | the number of actions the SDK tried to record (`metadata.total_actions`), counted whether or not the store accepted them; never the store's count |
 | `tail_hash` | the `self_hash` of the action with the highest `sequence_number`, or `null` for none |
 | `open_hash` | SHA-256 over the session's `session_id`, `agent_id`, `objective` and `user_id` |
 | `side_digest` | SHA-256 over the session's decision records, approval records, and each action's `action_id`, `sequence_number`, `authorization_status` and `decision_id` |
