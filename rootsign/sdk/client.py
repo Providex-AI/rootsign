@@ -308,6 +308,32 @@ def _is_control_record(envelope: dict[str, Any]) -> bool:
     return payload.get("authorization_status") == "pending"
 
 
+_ERROR_CODES = frozenset(code.value for code in ErrorCode)
+
+
+def _response_from_wire(item: dict[str, Any]) -> IngestResponse:
+    """One element of a store's batch response, read as spec §9.1 and §9.3 allow.
+
+    `IngestResponse` is strict on purpose, for the responses this SDK builds.
+    On the wire, a store may add optional response fields in a minor version
+    (§9.1), and the error registry may grow (§9.3). A field this client does
+    not know is dropped. An `error_code` it does not know is classified by the
+    `retryable` flag the store sent (INTERNAL_ERROR if retryable, else
+    VALIDATION_ERROR) and kept at the front of the message. Rejecting either
+    made the whole batch read as malformed, so records the store had accepted
+    were retried and spooled.
+    """
+    known = {key: value for key, value in item.items() if key in IngestResponse.model_fields}
+    code = known.get("error_code")
+    if code is not None and code not in _ERROR_CODES:
+        known["error_code"] = (
+            ErrorCode.INTERNAL_ERROR if known.get("retryable") else ErrorCode.VALIDATION_ERROR
+        )
+        message = known.get("error_message")
+        known["error_message"] = f"{code}: {message}" if message else str(code)
+    return IngestResponse.model_validate(known)
+
+
 def _needs_retry(response: IngestResponse) -> bool:
     """Honor the wire `retryable` flag, not our own reading of the code.
 
@@ -942,8 +968,10 @@ class HttpIngestClient(IngestClient):
         if not isinstance(payload, list) or len(payload) != len(batch):
             return None
         try:
-            return [IngestResponse.model_validate(item) for item in payload]
-        except ValidationError:
+            return [_response_from_wire(item) for item in payload]
+        except (ValidationError, AttributeError, TypeError):
+            # Not an object, or a field this client knows with a value it
+            # cannot read: the body is malformed, not merely newer.
             return None
 
     @staticmethod
