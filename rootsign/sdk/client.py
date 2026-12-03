@@ -331,7 +331,15 @@ def _response_from_wire(item: dict[str, Any]) -> IngestResponse:
         )
         message = known.get("error_message")
         known["error_message"] = f"{code}: {message}" if message else str(code)
-    return IngestResponse.model_validate(known)
+    try:
+        return IngestResponse.model_validate(known)
+    except ValidationError:
+        # `error_details` only explains a rejection (spec §4): details this
+        # client cannot read are dropped, never the response they came with.
+        if "error_details" not in known:
+            raise
+        known.pop("error_details")
+        return IngestResponse.model_validate(known)
 
 
 def _needs_retry(response: IngestResponse) -> bool:

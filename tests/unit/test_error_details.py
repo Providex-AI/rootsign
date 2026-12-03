@@ -108,3 +108,21 @@ def test_a_key_a_newer_store_adds_to_a_detail_is_ignored():
     assert response.error_details == [
         ErrorDetail(field="payload.objective", type="string_too_long", reason="too long")
     ]
+
+
+def test_details_the_client_cannot_read_are_dropped_not_the_response():
+    """A store's malformed details must not turn its answer into a malformed batch."""
+    from rootsign.sdk.client import _response_from_wire
+
+    response = _response_from_wire(
+        {
+            "status": "rejected",
+            "event_id": str(uuid4()),
+            "error_code": "VALIDATION_ERROR",
+            "error_message": "payload validation failed: objective: too long",
+            "retryable": False,
+            "error_details": [{"field": "payload.objective"}],
+        }
+    )
+    assert response.error_code is ErrorCode.VALIDATION_ERROR
+    assert response.error_details is None

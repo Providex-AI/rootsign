@@ -280,8 +280,9 @@ Rules:
   - `reason`: human-readable text.
 
   An entry never carries the submitted value. A client MUST NOT require
-  `error_details`, and MUST ignore keys inside an entry that it does not
-  know. RootSign 0.5.0 and earlier reject a response that carries it, so a
+  `error_details`, MUST ignore keys inside an entry that it does not know,
+  and MUST drop details it cannot read rather than the response they came
+  with. RootSign 0.5.0 and earlier reject a response that carries it, so a
   store MUST NOT send it to them.
 - An accepted `ACTION_RECORD` MUST return `sequence_number` and
   `self_hash`. In the cloud binding these echo the values the client sent
