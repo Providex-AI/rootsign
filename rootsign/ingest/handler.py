@@ -175,6 +175,7 @@ class IngestHandler:
                 user_id=payload.user_id,
                 objective=payload.objective,
                 metadata=payload.metadata,
+                sdk_version=env.sdk_version,
             ),
             session_id=env.session_id,
         )

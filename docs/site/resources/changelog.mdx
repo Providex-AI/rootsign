@@ -12,6 +12,10 @@ Every RootSign release, newest first, with the changes that matter when you upgr
 
   - `ROOTSIGN_ON_RECORD_LOSS=fail` applies on JSONL and PostgreSQL too: a write that fails raises `RecordPersistenceError` from the call whose record was lost, so the agent stops instead of running on with a hole in its evidence. On every backend, a session close that could not be stored is now raised when the `async with` block ends; it was only logged. The default, `warn`, is unchanged. ([#125](https://github.com/Providex-AI/rootsign/pull/125))
 
+  **Evidence bundles**
+
+  - A bundle says which RootSign recorded the session: `manifest.json` gains `recorded_by`, such as `rootsign 0.5.0`, and the report shows it beside the source. JSONL already kept the version on every line; PostgreSQL now keeps it in a new `sessions.sdk_version` column. **On PostgreSQL, run `rootsign-admin init` after upgrading** to add the column (migration 0008). Sessions opened before it have no version, and their bundles no `recorded_by`. It is not covered by the hash chain or the seal. ([#126](https://github.com/Providex-AI/rootsign/pull/126))
+
   **Fixes**
 
   - On PostgreSQL, a tool call whose record could not be written left no trace that `rootsign verify` could see: the store numbers records as it writes them, and the SDK counted only the actions the store accepted, so the session verified `VALID` and sealed. The SDK now counts every action it tries to record, and such a session verifies `INCOMPLETE`: "1 record(s) missing: the agent counted 3 action(s), the store holds 2". Sessions recorded by 0.5.0 are unchanged. ([#124](https://github.com/Providex-AI/rootsign/pull/124))

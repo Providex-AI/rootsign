@@ -122,6 +122,9 @@ class SessionEvidence:
     verify: Any
     session: dict[str, Any] = field(default_factory=dict)
     agent: dict[str, Any] | None = None
+    #: The RootSign that recorded the session, e.g. "rootsign 0.5.0", or None
+    #: when the source does not say (PostgreSQL rows from before migration 0008).
+    recorded_by: str | None = None
     actions: list[dict[str, Any]] = field(default_factory=list)
     decisions: list[dict[str, Any]] = field(default_factory=list)
     approvals: list[dict[str, Any]] = field(default_factory=list)
@@ -154,6 +157,7 @@ class EvidenceBundle:
     source_backend: str
     source_location: str
     agent: dict[str, Any] | None = None
+    recorded_by: str | None = None
     generated_at: str = ""
     #: Rendered files (T3.2) attached after assembly: name -> text.
     rendered: dict[str, str] = field(default_factory=dict)
@@ -199,6 +203,9 @@ class EvidenceBundle:
             "bundle_version": EVIDENCE_BUNDLE_VERSION,
             "generator": f"rootsign {SDK_VERSION}",
             "generated_at": self.generated_at,
+            # Present only when the source says which RootSign recorded the
+            # session, so a bundle of an older session keeps its shape.
+            **({"recorded_by": self.recorded_by} if self.recorded_by else {}),
             "session_id": self.session_id,
             "agent": self.agent or {"detail": "agent identity not recorded in this source"},
             "source": {"backend": self.source_backend, "location": self.source_location},
@@ -269,6 +276,7 @@ def build_bundle(evidence: SessionEvidence, *, redact_previews: bool = False) ->
         source_location=evidence.source_location,
         receipt=evidence.receipt,
         agent=evidence.agent,
+        recorded_by=evidence.recorded_by,
     )
 
 
@@ -653,6 +661,7 @@ def load_local_session(jsonl_path: str | os.PathLike[str]) -> SessionEvidence:
     decisions: list[dict[str, Any]] = []
     approvals: list[dict[str, Any]] = []
     losses: list[dict[str, Any]] = []
+    recorded_by: str | None = None
     session_id: str | None = None
 
     for line in path.read_text().splitlines():
@@ -673,6 +682,8 @@ def load_local_session(jsonl_path: str | os.PathLike[str]) -> SessionEvidence:
         if event_type == "ACTION_RECORD":
             actions.append(record)
         elif event_type == "SESSION_OPEN":
+            if record.get("sdk_version"):
+                recorded_by = f"rootsign {record['sdk_version']}"
             session.update(
                 {
                     "agent_id": record.get("agent_id"),
@@ -709,6 +720,7 @@ def load_local_session(jsonl_path: str | os.PathLike[str]) -> SessionEvidence:
         receipt=_load_receipt_for(resolved_id, path),
         session=session,
         agent=_local_agent(path, session.get("agent_id")),
+        recorded_by=recorded_by,
         actions=actions,
         decisions=decisions,
         approvals=approvals,
@@ -822,6 +834,7 @@ async def load_postgres_session(session_id: UUID, db: Any) -> SessionEvidence:
             "end_time": _iso(row.end_time),
         },
         agent=_agent_block(agent_row),
+        recorded_by=f"rootsign {row.sdk_version}" if row.sdk_version else None,
         actions=[_action_dict(a) for a in actions],
         decisions=[_decision_dict(d) for d in decisions],
         approvals=[_approval_dict(a) for a in approval_rows],
