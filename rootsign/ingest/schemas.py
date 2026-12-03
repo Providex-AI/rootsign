@@ -21,7 +21,7 @@ from enum import Enum
 from typing import Any, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 #: Wire-format version this SDK emits, `MAJOR.MINOR` (ingest-spec-v1 §9).
 #: 1.1 adds the optional client-sealed chain fields on ACTION_RECORD (ADR-013
@@ -83,6 +83,38 @@ class IngestEnvelope(BaseModel):
     payload: dict[str, Any]
 
 
+class ErrorDetail(BaseModel):
+    """One reason a record was refused (spec §4): which field, what kind, why.
+
+    Never the submitted value. Keys a client does not know are ignored, so a
+    store can add to a detail without a client rejecting the response.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    #: Dotted path from the envelope root: "schema_version", "payload.objective".
+    field: str
+    #: A short kind, such as "missing" or "string_too_long". An open set.
+    type: str
+    #: Human-readable reason.
+    reason: str
+
+
+def validation_details(exc: ValidationError, root: str = "") -> list[ErrorDetail]:
+    """The `error_details` of a refusal, from a validation error, without its inputs.
+
+    `root` is where the validated object sits in the envelope ("payload" for a
+    payload); an error on the object as a whole is reported against `root`, or
+    "envelope".
+    """
+    details = []
+    for error in exc.errors(include_input=False, include_url=False):
+        path = ".".join(str(part) for part in error["loc"])
+        field = ".".join(part for part in (root, path) if part) or "envelope"
+        details.append(ErrorDetail(field=field, type=error["type"], reason=error["msg"]))
+    return details
+
+
 class IngestResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -94,6 +126,9 @@ class IngestResponse(BaseModel):
     error_code: ErrorCode | None = None
     error_message: str | None = None
     retryable: bool | None = None
+    #: The machine-readable reasons for a refusal: on VALIDATION_ERROR, one per
+    #: field that failed. Optional: absent when a store does not give them.
+    error_details: list[ErrorDetail] | None = None
 
     @classmethod
     def accepted(
@@ -120,6 +155,7 @@ class IngestResponse(BaseModel):
         error_code: ErrorCode,
         error_message: str,
         retryable: bool,
+        error_details: list[ErrorDetail] | None = None,
     ) -> Self:
         return cls(
             status="rejected",
@@ -127,6 +163,7 @@ class IngestResponse(BaseModel):
             error_code=error_code,
             error_message=error_message,
             retryable=retryable,
+            error_details=error_details,
         )
 
 

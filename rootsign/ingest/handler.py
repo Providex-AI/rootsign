@@ -42,6 +42,7 @@ from rootsign.ingest.schemas import (
     IngestResponse,
     SessionClosePayload,
     SessionOpenPayload,
+    validation_details,
 )
 from rootsign.models.agent import Agent
 from rootsign.models.decision import Decision
@@ -94,6 +95,7 @@ class IngestHandler:
                 error_code=ErrorCode.VALIDATION_ERROR,
                 error_message=f"envelope validation failed: {_validation_problems(e, 'envelope')}",
                 retryable=False,
+                error_details=validation_details(e),
             )
 
         # Step 2: version check (MAJOR only)
@@ -149,6 +151,7 @@ class IngestHandler:
                 error_code=ErrorCode.VALIDATION_ERROR,
                 error_message=f"payload validation failed: {_validation_problems(e, 'payload')}",
                 retryable=False,
+                error_details=validation_details(e, "payload"),
             )
 
         if env.event_type is EventType.SESSION_OPEN:
