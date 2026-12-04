@@ -7,7 +7,9 @@ keywords: ["changelog", "release notes", "rootsign releases", "upgrade", "v0.4.0
 
 Every RootSign release, newest first, with the changes that matter when you upgrade. Each entry links to the full release notes on GitHub. When changes are merged on `main` but not yet released, an Unreleased entry at the top lists them, and the pages on this site already describe that behaviour with a note naming the release that changed it.
 
-<Update label="Unreleased" description="Merged since v0.5.0">
+<Update label="v0.6.0" description="December 4, 2026">
+  **No record goes missing quietly.** A lost PostgreSQL write now verifies `INCOMPLETE`, `ROOTSIGN_ON_RECORD_LOSS=fail` works on every backend, bundles say which RootSign recorded the session, and refusals carry machine-readable reasons. **When you upgrade:** on PostgreSQL, run `rootsign-admin init` to apply migration 0008; validation refusal messages read differently, so code should read `error_code` and `error_details` instead; and if you implement the ingest specification, do not send `error_details` or other new response fields to RootSign 0.5.0 and earlier. 0.5.x is no longer supported.
+
   **Recording**
 
   - `ROOTSIGN_ON_RECORD_LOSS=fail` applies on JSONL and PostgreSQL too: a write that fails raises `RecordPersistenceError` from the call whose record was lost, so the agent stops instead of running on with a hole in its evidence. On every backend, a session close that could not be stored is now raised when the `async with` block ends; it was only logged. The default, `warn`, is unchanged. ([#125](https://github.com/Providex-AI/rootsign/pull/125))
@@ -29,6 +31,8 @@ Every RootSign release, newest first, with the changes that matter when you upgr
   - The cloud transport reads a response from a newer store as the ingest specification says it must: a response field it does not know is ignored, and an error code it does not know is treated by the `retryable` flag the store sent, with the code kept in the message. It read either as a malformed batch, and retried and spooled records the store had already accepted. ([#129](https://github.com/Providex-AI/rootsign/pull/129))
   - On PostgreSQL, a tool call whose record could not be written left no trace that `rootsign verify` could see: the store numbers records as it writes them, and the SDK counted only the actions the store accepted, so the session verified `VALID` and sealed. The SDK now counts every action it tries to record, and such a session verifies `INCOMPLETE`: "1 record(s) missing: the agent counted 3 action(s), the store holds 2". Sessions recorded by 0.5.0 are unchanged. ([#124](https://github.com/Providex-AI/rootsign/pull/124))
   - A record the store refused because it failed validation no longer has its contents copied into the refusal message, which went back to the client and into the SDK's WARNING log. The message now names each field and the reason only, for example `payload validation failed: objective: String should have at most 2000 characters`. ([#130](https://github.com/Providex-AI/rootsign/pull/130))
+
+  [Full release notes](https://github.com/Providex-AI/rootsign/releases/tag/v0.6.0)
 </Update>
 
 <Update label="v0.5.0" description="November 28, 2026">

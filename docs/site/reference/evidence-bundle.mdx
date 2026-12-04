@@ -70,7 +70,7 @@ Each export has its own manifest hash, because the manifest records when it was 
 </ResponseField>
 
 <ResponseField name="generator" type="string">
-  The RootSign that wrote the bundle, such as `rootsign 0.5.0`.
+  The RootSign that wrote the bundle, such as `rootsign 0.6.0`.
 </ResponseField>
 
 <ResponseField name="generated_at" type="string">
@@ -78,7 +78,7 @@ Each export has its own manifest hash, because the manifest records when it was 
 </ResponseField>
 
 <ResponseField name="recorded_by" type="string">
-  The RootSign that recorded the session, such as `rootsign 0.5.0`, as the session's own records say: the `SESSION_OPEN` line of a JSONL file, or the session's row in PostgreSQL. It is not covered by the hash chain or the seal. Present only when the source says: PostgreSQL sessions opened before migration 0008 (`rootsign-admin init` after upgrading) have no version.
+  The RootSign that recorded the session, such as `rootsign 0.6.0`, as the session's own records say: the `SESSION_OPEN` line of a JSONL file, or the session's row in PostgreSQL. It is not covered by the hash chain or the seal. Present only when the source says: PostgreSQL sessions opened before migration 0008 (`rootsign-admin init` after upgrading) have no version. `recorded_by` was added in RootSign 0.6.0.
 </ResponseField>
 
 <ResponseField name="session_id" type="string">
