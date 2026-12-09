@@ -253,6 +253,37 @@ not hold on PostgreSQL (#124, founder decision 2026-12-03):
   closed the gap. Seals already written are unchanged, and so are their
   verdicts.
 
+Re-testing a design partner's quickstart against 0.6.0 found that a record
+could still be written after the seal (#135, and the SDK change after it;
+founder decisions 2026-12-09). A task started inside a session, a tool bound
+with `session_context=`, a call still running when the block ended, or
+`record_decision()` on a kept `ctx` all wrote into a session that had closed.
+On JSONL the line landed after the seal, and the session verified `TAMPERED`.
+
+- **Nothing is written after a session's close.** The JSONL writer refuses a
+  record for a session it closed with `SESSION_CLOSED`, as PostgreSQL and
+  spec §3 already did (#135).
+- **The close waits, then closes the door.** When the `async with` block
+  ends, the session admits no new calls and waits up to
+  `ROOTSIGN_SESSION_CLOSE_TIMEOUT` (30 seconds) for the calls and decisions
+  still running in it, so their records are written before the seal. After
+  the close, a traced call or `record_decision()` on the session raises
+  `SessionClosedError` before anything runs. A body interrupted by Ctrl-C,
+  cancellation or `SystemExit` closes without waiting.
+- **A call still running past the wait is counted as missing.** The close
+  adds it to `final_sequence` and its record is never written, so the session
+  verifies `INCOMPLETE`, as #124 does for a lost write: a call that ran never
+  drops out of the evidence quietly. RootSign logs a `WARNING`, and under
+  `ROOTSIGN_ON_RECORD_LOSS=fail` the call raises `RecordPersistenceError`.
+  To make this exact, an action is counted when its record is about to be
+  written rather than after, under a lock the close also takes. A call that
+  ends before its record is attempted, such as a held call refused on a
+  backend with no approval flow, is not counted, as before.
+- **A seal still cannot tell an added side record from an edited one.**
+  Verify's detail now says a decision or approval was "added, removed or
+  edited" (#135). Sessions that already have a record after the seal keep
+  their `TAMPERED` verdict.
+
 ## Alternatives considered
 
 - **Put session events in the action chain.** Changes ADR-001's formula and

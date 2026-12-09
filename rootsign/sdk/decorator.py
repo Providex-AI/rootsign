@@ -41,7 +41,7 @@ from rootsign.ingest.schemas import (
     IngestResponse,
 )
 from rootsign.sdk.client import IngestClient
-from rootsign.sdk.context import SessionContext
+from rootsign.sdk.context import SessionContext, _Call
 from rootsign.sdk.hashing import compute_payload_hash
 from rootsign.sdk.redaction import RedactionConfig
 
@@ -386,7 +386,40 @@ async def _emit_action_record(
     wrapping, no second redaction pass) and hash it as-is. When None (every
     framework/plain caller), input is captured from `(args, kwargs)` and
     redacted exactly as before. Output capture is unaffected either way.
+
+    Raises `SessionClosedError`, before *func* runs, once the session has
+    closed; while it closes, the close waits for this call (ADR-016 amendment).
     """
+    call = ctx._begin_call(f"tool {tool_name!r}")
+    try:
+        return await _record_call(
+            func=func,
+            args=args,
+            kwargs=kwargs,
+            tool_name=tool_name,
+            client=client,
+            ctx=ctx,
+            redaction_config=redaction_config,
+            call=call,
+            _input_payload_override=_input_payload_override,
+        )
+    finally:
+        ctx._end_call(call)
+
+
+async def _record_call(
+    *,
+    func: Callable[..., Any],
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+    tool_name: str,
+    client: IngestClient,
+    ctx: SessionContext,
+    redaction_config: RedactionConfig | None,
+    call: _Call,
+    _input_payload_override: dict[str, Any] | None,
+) -> Any:
+    """`_emit_action_record` for a call the session has admitted."""
     if _input_payload_override is not None:
         redacted_input: Any = _input_payload_override
     else:
@@ -432,6 +465,7 @@ async def _emit_action_record(
         redacted_output=redacted_output,
         timestamp=timestamp,
         decision_id=decision_id,
+        call=call,
     )
 
     if error is not None:
@@ -451,6 +485,7 @@ async def _try_ingest(
     timestamp: datetime,
     authorization_status: str = "auto_authorized",
     decision_id: UUID | None = None,
+    call: _Call | None = None,
 ) -> IngestResponse | None:
     """Best-effort ingest — never raises (ADR-002 failure isolation rule).
 
@@ -468,7 +503,21 @@ async def _try_ingest(
     it from `ctx._consume_pending_decision_id()` so a Decision recorded just
     before this action carries through. None when Decision capture is off
     or the pending slot is already spent. See ADR-008.
+
+    `call` is the admitted call this record belongs to. The action is
+    counted before the write, whatever the store then does with it: SESSION_CLOSE's
+    total_actions is the seal's final_sequence, the SDK's own count of the
+    actions the session had, which the store must not get to decide. Counting
+    only what the store accepted (audit #9) let PostgreSQL, which numbers
+    records as it writes them, lose a write with no gap in the chain and a
+    seal that agreed. "buffered" counts too (ADR-009 Decision 3). If the
+    session closed while the call ran past `ROOTSIGN_SESSION_CLOSE_TIMEOUT`,
+    the close counted it as missing and nothing is written: see
+    `_lost_to_the_close`.
     """
+    if not ctx._count_action(call):
+        _lost_to_the_close(client, ctx, tool_name)
+        return None
     try:
         envelope = {
             "schema_version": SCHEMA_VERSION,
@@ -514,16 +563,29 @@ async def _try_ingest(
             _log_safe(ingest_err),
         )
         return None
-    finally:
-        # Count every attempt, whatever the store did with it (ADR-016
-        # amendment). SESSION_CLOSE's total_actions is the seal's
-        # final_sequence: the SDK's own count of the actions the session had,
-        # which the store must not get to decide. Counting only what the store
-        # accepted (audit #9) let PostgreSQL, which numbers records as it
-        # writes them, lose a write with no gap in the chain and a seal that
-        # agreed. Now the store holds fewer actions than the seal counts and
-        # verify reports INCOMPLETE. "buffered" counts too (ADR-009 Decision 3).
-        await ctx.next_sequence()
+
+
+def _lost_to_the_close(client: IngestClient, ctx: SessionContext, tool_name: str) -> None:
+    """A call outran its session's close: log it, or raise under ON_RECORD_LOSS=fail.
+
+    The close already counted the call, so the session verifies INCOMPLETE.
+    Writing the record now would put it after the seal, where it reads as
+    tampering, and every store refuses it (spec §3).
+    """
+    message = (
+        f"session {ctx.session_id} closed while tool {_log_safe(tool_name)!r} was still "
+        "running, after waiting ROOTSIGN_SESSION_CLOSE_TIMEOUT for it: its record was "
+        "not written, and the session verifies INCOMPLETE"
+    )
+    inner = getattr(client, "_inner", None)
+    mode = getattr(client, "on_record_loss", None) or getattr(inner, "on_record_loss", None)
+    if mode is None:
+        from rootsign.sdk.facade import _active_settings
+
+        mode = _active_settings().ON_RECORD_LOSS
+    if mode == "fail":
+        raise RecordPersistenceError(message + " (ROOTSIGN_ON_RECORD_LOSS=fail)")
+    logger.warning("rootsign: %s", message)
 
 
 async def _emit_hitl_action(
@@ -569,7 +631,47 @@ async def _emit_hitl_action(
         single source of truth. Re-emitting would hit the
         `ActionAlreadyResolvedError` guard and log a noisy warning for
         no semantic gain.
+
+    Raises `SessionClosedError`, before anything is recorded, once the session
+    has closed; while it closes, the close waits for this call, held or not
+    (ADR-016 amendment).
     """
+    call = ctx._begin_call(f"tool {tool_name!r}")
+    try:
+        return await _record_held_call(
+            func=func,
+            args=args,
+            kwargs=kwargs,
+            tool_name=tool_name,
+            client=client,
+            ctx=ctx,
+            redaction_config=redaction_config,
+            approval_context_builder=approval_context_builder,
+            poll_interval_seconds=poll_interval_seconds,
+            timeout_seconds=timeout_seconds,
+            call=call,
+            _input_payload_override=_input_payload_override,
+        )
+    finally:
+        ctx._end_call(call)
+
+
+async def _record_held_call(
+    *,
+    func: Callable[..., Any],
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+    tool_name: str,
+    client: IngestClient,
+    ctx: SessionContext,
+    redaction_config: RedactionConfig | None,
+    approval_context_builder: Callable[[str, dict[str, Any]], dict] | None,
+    poll_interval_seconds: float,
+    timeout_seconds: float,
+    call: _Call,
+    _input_payload_override: dict[str, Any] | None,
+) -> Any:
+    """`_emit_hitl_action` for a call the session has admitted."""
     # Backend dispatch (ADR-011 §6): the JSONL backend has no shared store for
     # the async poll loop, so it uses a synchronous inline TTY prompt. Detect
     # BEFORE importing the DB stack (which lives in the optional postgres extra).
@@ -583,6 +685,7 @@ async def _emit_hitl_action(
             ctx=ctx,
             redaction_config=redaction_config,
             approval_context_builder=approval_context_builder,
+            call=call,
             _input_payload_override=_input_payload_override,
         )
 
@@ -663,6 +766,7 @@ async def _emit_hitl_action(
         timestamp=timestamp,
         authorization_status="pending",
         decision_id=decision_id,
+        call=call,
     )
     if response is None or response.entity_id is None:
         # A RootSignError, so `except RootSignError` catches it on every
@@ -747,6 +851,7 @@ async def _emit_hitl_action_sync(
     ctx: SessionContext,
     redaction_config: RedactionConfig | None,
     approval_context_builder: Callable[[str, dict[str, Any]], dict] | None,
+    call: _Call | None = None,
     _input_payload_override: dict[str, Any] | None = None,
 ) -> Any:
     """Synchronous HiTL for the JSONL backend (ADR-011 §6).
@@ -793,6 +898,7 @@ async def _emit_hitl_action_sync(
         timestamp=timestamp,
         authorization_status="pending",
         decision_id=decision_id,
+        call=call,
     )
     if response is None or response.entity_id is None:
         raise HiTLPersistenceError(_PENDING_NOT_STORED, tool_name=tool_name)

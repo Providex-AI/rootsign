@@ -165,7 +165,12 @@ Opens a session, the unit that RootSign chains and verifies. Every traced call i
 
 - If the block raises, the session is recorded as `failed` and the exception propagates. Otherwise it is recorded as `completed`.
 - Traced calls find the session through a context variable, so concurrent sessions in different asyncio tasks stay separate.
-- Calling a traced function after the block has ended raises `RootSignNotInitializedError`.
+- When the block ends, the session stops taking calls and waits up to `ROOTSIGN_SESSION_CLOSE_TIMEOUT` seconds, 30 by default, for traced calls still running in it, such as a tool in a task started inside the block, so their records are written before it is sealed. A call still running after that is counted as missing: its record is not written and the session verifies `INCOMPLETE`. A block interrupted by Ctrl-C or cancellation closes without waiting.
+- Calling a traced function after the block has ended raises `RootSignNotInitializedError` when no other session is open. A call that still reaches the closed session raises `SessionClosedError` before the function runs: a task started inside the block, a function decorated with `session_context=ctx`, or `ctx.record_decision()`.
+
+<Info>
+  In RootSign 0.6.0 and earlier, a session closed at once, and a call that reached it afterwards ran and was recorded after the seal, so the session verified `TAMPERED`.
+</Info>
 
 <Info>
   `RecordPersistenceError` here was added in RootSign 0.4.0. In 0.3.1 and earlier, a session that could not be opened raised the underlying `PermissionError` or `OSError`.
@@ -184,6 +189,8 @@ await ctx.record_decision(
 ```
 
 Records what the agent decided, and why, and links it to the next action recorded in the session. It does nothing and returns `None` unless `ROOTSIGN_CAPTURE_DECISIONS=true`. `ROOTSIGN_REASONING_DEPTH` sets how much of the reasoning is kept; [Configuration](/reference/configuration#decision-capture) has the limits.
+
+Once the session's block has ended it raises `SessionClosedError`, whether capture is on or off.
 
 ## @rootsign.trace()
 
@@ -242,6 +249,7 @@ Records every call of the decorated function as an action in the current session
 | Exception | When |
 | --- | --- |
 | `RootSignNotInitializedError` | No session is open and no `session_context` was passed |
+| `SessionClosedError` | The session the call would record into has closed. The function does not run. |
 | `HiTLRejectedError`, `HiTLTimeoutError`, `HiTLUnsupportedBackendError`, `HiTLPersistenceError` | With `require_approval=True`. See [Errors](/reference/errors#approval). |
 | Whatever the function raises | Unchanged. The call is still recorded, with no result. |
 
@@ -250,7 +258,7 @@ When decorating, `NotImplementedError` is raised for `require_approval=True` on 
 **Notes**
 
 - Decorating a LangChain `BaseTool` or a CrewAI tool wraps it the same way as `wrap_tools()`.
-- A call that cannot be recorded does not fail: RootSign logs a `WARNING` and returns the function's result. The exceptions are held calls, which never run without a record, and the cloud transport with `ROOTSIGN_ON_RECORD_LOSS=fail`, which raises `RecordPersistenceError`.
+- A call that cannot be recorded does not fail: RootSign logs a `WARNING` and returns the function's result. The exceptions are held calls, which never run without a record, and `ROOTSIGN_ON_RECORD_LOSS=fail`, which raises `RecordPersistenceError` after the function has run.
 
 ## rootsign.wrap_tools()
 
@@ -318,7 +326,7 @@ rootsign.wrap_tools() takes LangChain tools (objects with .name, .invoke and .ai
 
 **Notes**
 
-- Wrap tools wherever you build them, inside or outside a session. Each call looks up the session it runs in, and a call outside any session raises `RootSignNotInitializedError`.
+- Wrap tools wherever you build them, inside or outside a session. Each call looks up the session it runs in, a call outside any session raises `RootSignNotInitializedError`, and a call from a task that outlived its session raises `SessionClosedError`.
 - `require_approval` is not available for framework tools. Put `@rootsign.trace(require_approval=True)` on the plain function the tool calls.
 - The [LangGraph](/integrations/langgraph) and [CrewAI](/integrations/crewai) pages show complete agents.
 

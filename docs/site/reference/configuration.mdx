@@ -141,6 +141,12 @@ These have no `ROOTSIGN_` prefix. They apply with `ROOTSIGN_BACKEND=postgres`, t
   Approval records never follow this setting: if one cannot be stored, the held tool does not run and `HiTLPersistenceError` is raised. See [Errors](/reference/errors).
 </ResponseField>
 
+## Sessions
+
+<ResponseField name="ROOTSIGN_SESSION_CLOSE_TIMEOUT" type="number" default="30.0">
+  Seconds a session waits, when its `async with` block ends, for traced calls still running in it, such as a tool in a task started inside the block, so their records are written before the session is sealed. A call still running after that is counted as missing: its record is not written and the session verifies `INCOMPLETE`. `0` closes without waiting, and a block interrupted by Ctrl-C or cancellation never waits. In RootSign 0.6.0 and earlier, a session closed at once and a record that came later was written after the seal, so the session verified `TAMPERED`.
+</ResponseField>
+
 ## Decision capture
 
 <ResponseField name="ROOTSIGN_CAPTURE_DECISIONS" type="boolean" default="false">

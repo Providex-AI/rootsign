@@ -229,7 +229,7 @@ If the tool raises, the call is still recorded, with an empty output, and the ex
 ## Limitations
 
 <Warning>
-  **Calls must happen inside a session.** A wrapped tool called outside `async with rootsign.session(...)` raises `RootSignNotInitializedError`, unless you pass `ctx=` and `client=` to `wrap_tools()` yourself.
+  **Calls must happen inside a session.** A wrapped tool called outside `async with rootsign.session(...)` raises `RootSignNotInitializedError`, unless you pass `ctx=` and `client=` to `wrap_tools()` yourself. One called from a task that outlived its session raises `SessionClosedError`.
 </Warning>
 
 - **Human approval is not available on `BaseTool`.** `@rootsign.trace(require_approval=True)` on a LangChain tool raises `NotImplementedError`. Put the approval on the plain function the tool calls instead.
