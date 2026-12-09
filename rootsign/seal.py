@@ -299,7 +299,8 @@ def check_seal(seal: Mapping[str, Any] | None, facts: SessionFacts) -> SealCheck
     ):
         return SealCheck(
             SealOutcome.SIDE_EDITED,
-            "a decision, an approval, or an action's authorization_status or decision_id was edited",
+            "a decision or an approval was added, removed or edited, or an action's "
+            "authorization_status or decision_id was edited",
         )
     return SealCheck(SealOutcome.SEALED, f"sealed at record {final}")
 

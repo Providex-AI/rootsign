@@ -7,6 +7,12 @@ keywords: ["changelog", "release notes", "rootsign releases", "upgrade", "v0.4.0
 
 Every RootSign release, newest first, with the changes that matter when you upgrade. Each entry links to the full release notes on GitHub. When changes are merged on `main` but not yet released, an Unreleased entry at the top lists them, and the pages on this site already describe that behaviour with a note naming the release that changed it.
 
+<Update label="Unreleased" description="Merged since v0.6.0">
+  **Fixes**
+
+  - The JSONL backend refuses a record for a session it has already closed, with `SESSION_CLOSED`, as PostgreSQL does and the ingest specification requires, and writes nothing. It appended the record after the session's seal, so a session recorded honestly verified `TAMPERED`, for example when a tool bound to a session with `session_context=` ran again after the session ended. `rootsign verify` also says a decision or approval was "added, removed or edited" where it said "edited", since the seal cannot tell which. ([#135](https://github.com/Providex-AI/rootsign/pull/135))
+</Update>
+
 <Update label="v0.6.0" description="December 4, 2026">
   **No record goes missing quietly.** A lost PostgreSQL write now verifies `INCOMPLETE`, `ROOTSIGN_ON_RECORD_LOSS=fail` works on every backend, bundles say which RootSign recorded the session, and refusals carry machine-readable reasons. **When you upgrade:** on PostgreSQL, run `rootsign-admin init` to apply migration 0008; validation refusal messages read differently, so code should read `error_code` and `error_details` instead; and if you implement the ingest specification, do not send `error_details` or other new response fields to RootSign 0.5.0 and earlier. 0.5.x is no longer supported.
 

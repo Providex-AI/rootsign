@@ -120,6 +120,64 @@ class TestIdempotency:
         assert len(actions) == 1
 
 
+class TestNothingAfterTheClose:
+    """A record for a session this client closed is refused, never appended after its seal.
+
+    Appended, it made an honest session verify TAMPERED: "record(s) after the
+    seal" for an action, "a decision ... was edited" for a decision. The spec
+    (§3) has every store refuse it with SESSION_CLOSED, as PostgreSQL does.
+    """
+
+    @pytest.mark.parametrize(
+        "event_type, payload",
+        [
+            ("ACTION_RECORD", _action_payload("late")),
+            ("DECISION_RECORD", {"selected_action": "late"}),
+            ("APPROVAL_RECORD", {"decision": "approved"}),
+            ("SESSION_OPEN", {"objective": "again"}),
+            ("SESSION_CLOSE", {"status": "completed"}),
+        ],
+    )
+    async def test_a_late_record_is_refused_and_nothing_is_written(
+        self, tmp_path, event_type, payload
+    ):
+        client = JsonlIngestClient(data_dir=tmp_path)
+        sid = uuid4()
+        await _drive_session(client, sid)
+        before = Path(_path(client, sid)).read_text()
+
+        late = await client.handle(_env(event_type, sid, payload))
+
+        assert late.status == "rejected"
+        assert late.error_code is ErrorCode.SESSION_CLOSED
+        assert late.retryable is False
+        assert Path(_path(client, sid)).read_text() == before
+
+    async def test_the_session_still_verifies_sealed(self, tmp_path):
+        client = JsonlIngestClient(data_dir=tmp_path)
+        sid = uuid4()
+        await _drive_session(client, sid)
+
+        await client.handle(_env("ACTION_RECORD", sid, _action_payload("late")))
+        await client.handle(_env("DECISION_RECORD", sid, {"selected_action": "late"}))
+
+        result = verify_session_local(_path(client, sid), require_seal=True)
+        assert result.valid is True
+        assert result.record_count == 3
+        assert result.seal is not None and result.seal.sealed
+
+    async def test_other_sessions_on_the_client_carry_on(self, tmp_path):
+        client = JsonlIngestClient(data_dir=tmp_path)
+        closed, running = uuid4(), uuid4()
+        await client.handle(_env("SESSION_OPEN", running, {"objective": "x"}))
+        await _drive_session(client, closed)
+
+        response = await client.handle(_env("ACTION_RECORD", running, _action_payload("a")))
+
+        assert response.status == "accepted"
+        assert response.sequence_number == 1
+
+
 class TestFsyncPolicy:
     def test_should_fsync_matrix(self, tmp_path):
         chain = JsonlIngestClient(data_dir=tmp_path, fsync="chain")
