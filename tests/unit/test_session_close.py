@@ -203,7 +203,7 @@ class TestACallAfterTheClose:
         _assert_sealed(client, first)
 
     async def test_a_langchain_tool_from_a_task_that_outlived_its_session(self, client):
-        from langchain_core.tools import tool
+        tool = pytest.importorskip("langchain_core.tools").tool
 
         @tool
         async def lookup(query: str) -> str:

@@ -143,6 +143,8 @@ class SessionContext:
             try:
                 await asyncio.wait_for(waiter, timeout)
             except TimeoutError:
+                # The wait ran out. Calls still running are not waited for any
+                # longer: the close counts them as missing, below.
                 pass
         return self._close_now()
 
