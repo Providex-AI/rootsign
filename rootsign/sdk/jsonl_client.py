@@ -37,6 +37,10 @@ for a session this client never saw open is written unsealed: sealing part of
 a session would vouch for records it never held. As the cloud transport's
 spool (`seal_sessions=False`) it never seals: the transport does.
 
+**Nothing after the close.** A record for a session this client has closed is
+refused with `SESSION_CLOSED` (spec §3, as PostgreSQL refuses it) and never
+written: a line after the seal would make an honest session verify TAMPERED.
+
 **Durability (Decision 4).** `O_APPEND`, one JSON object per line, `fsync` per
 `ROOTSIGN_JSONL_FSYNC` (`chain` = after ACTION/APPROVAL records and the sealed
 SESSION_CLOSE, the default; `always`; `never`). Single-writer-per-session-file is the documented contract —
@@ -107,6 +111,10 @@ class JsonlIngestClient(_FailsOnRecordLoss, IngestClient):
         # False when this writer is the cloud transport's spool: the transport
         # saw the whole session and seals its close; the spool adopts that.
         self._seal_sessions = bool(seal_sessions)
+        # Sessions this client wrote a SESSION_CLOSE for. Anything later for
+        # one of them is refused, not appended after its seal. One id per
+        # closed session, the same lifetime as the ChainRegistry's state.
+        self._closed: set[str] = set()
 
     @property
     def idempotency(self) -> IdempotencyStore:
@@ -140,6 +148,17 @@ class JsonlIngestClient(_FailsOnRecordLoss, IngestClient):
             )
 
         async with self._lock:
+            if session_id in self._closed:
+                # Before the chain advances or a line is written.
+                return IngestResponse.rejected(
+                    event_id=event_id,
+                    error_code=ErrorCode.SESSION_CLOSED,
+                    error_message=(
+                        f"session_id={session_id} is closed: nothing is written after its "
+                        "SESSION_CLOSE (jsonl backend)"
+                    ),
+                    retryable=False,
+                )
             if event_type == EventType.ACTION_RECORD.value:
                 response, record = self._build_action(envelope, event_id, session_id)
             else:
@@ -150,6 +169,8 @@ class JsonlIngestClient(_FailsOnRecordLoss, IngestClient):
                     record = self._sealed_close(session_id, record)
             line = self._append_line(session_id, record, do_fsync=self._should_fsync(event_type))
             self._track_for_seal(session_id, event_type, line)
+            if event_type == EventType.SESSION_CLOSE.value:
+                self._closed.add(session_id)
 
         await self._idempotency.set(event_id, response, emitted_at)
         return response

@@ -148,7 +148,21 @@ class TestTheCli:
                     else r
                     for r in rs
                 ],
-                "a decision, an approval, or an action's authorization_status",
+                "a decision or an approval was added, removed or edited",
+            ),
+            (
+                # A decision appended after the close, as a stale context could
+                # once write it: added, not edited, and reported as such.
+                lambda rs: [
+                    *rs,
+                    {
+                        **rs[0],
+                        "event_type": "DECISION_RECORD",
+                        "decision_id": str(uuid4()),
+                        "payload": {"selected_action": "wire_transfer"},
+                    },
+                ],
+                "a decision or an approval was added, removed or edited",
             ),
             (
                 lambda rs: [
@@ -161,7 +175,7 @@ class TestTheCli:
             ),
             (lambda rs: [*rs, rs[-1]], "more than one session close record"),
         ],
-        ids=["objective", "approval", "close-status", "second-close"],
+        ids=["objective", "approval", "decision-added", "close-status", "second-close"],
     )
     def test_an_edit_the_seal_covers_is_tampered(self, tmp_path, change, detail):
         result = _verify(_edit(_write_session(tmp_path), change))
