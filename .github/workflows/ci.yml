@@ -141,6 +141,23 @@ jobs:
       - name: Unit tests
         run: pytest tests/unit/ tests/contract/no_extras/ -v
 
+  windows-evidence-bytes:
+    # Text-mode newline translation only happens on Windows. These checks
+    # compare the actual written bytes with the bundle and receipt anchors.
+    name: Evidence bytes (Windows, Python 3.12)
+    runs-on: windows-latest
+    env:
+      ROOTSIGN_SKIP_DB_BOOTSTRAP: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install
+        run: python -m pip install -e '.[dev]'
+      - name: Bundle and receipt integrity
+        run: python -m pytest tests/unit/test_bundle_bytes.py tests/unit/test_export_check.py -q
+
   integration-tests:
     name: Integration tests (Python 3.12)
     runs-on: ubuntu-latest
