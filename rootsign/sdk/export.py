@@ -950,8 +950,8 @@ def write_bundle(
     directory.mkdir(parents=True, exist_ok=True)
 
     for name, text in bundle.files().items():
-        (directory / name).write_text(text, encoding="utf-8")
-    (directory / MANIFEST_FILE).write_text(_dumps(bundle.manifest), encoding="utf-8")
+        (directory / name).write_bytes(text.encode("utf-8"))
+    (directory / MANIFEST_FILE).write_bytes(_dumps(bundle.manifest).encode("utf-8"))
     return directory
 
 
