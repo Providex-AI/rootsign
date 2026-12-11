@@ -37,6 +37,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1007,32 +1008,59 @@ def check_bundle(directory: str | os.PathLike[str]) -> BundleCheck:
     root = Path(directory).expanduser()
     result = BundleCheck(directory=root)
 
-    manifest_path = root / MANIFEST_FILE
-    if not manifest_path.is_file():
-        result.error = f"no {MANIFEST_FILE} in {root}"
-        return result
-
     # Hash first, parse second: the digest is a fact about the bytes that
     # arrived, and it is the value worth comparing even when nothing in them
     # parses.
-    raw = manifest_path.read_bytes()
-    result.manifest_hash = sha256_bytes(raw)
     try:
+        manifest_path = root / MANIFEST_FILE
+        if manifest_path.is_symlink():
+            result.error = f"{MANIFEST_FILE} must not be a symbolic link"
+            return result
+        if not manifest_path.is_file():
+            result.error = f"no {MANIFEST_FILE} in {root}"
+            return result
+        raw = manifest_path.read_bytes()
+        result.manifest_hash = sha256_bytes(raw)
         manifest = json.loads(raw.decode("utf-8"))
-        expected = dict(manifest["files"])
+        expected = manifest["files"]
+        if not isinstance(expected, dict):
+            raise ValueError("files must be an object mapping filenames to SHA-256 digests")
+        # Bundles are flat on every supported platform. Validate the entire
+        # map before reading any entry: a received manifest is data, not
+        # permission to open a parent path, drive path or Windows data stream.
+        for name, digest in expected.items():
+            if (
+                not name
+                or name in (".", "..", MANIFEST_FILE)
+                or any(c in name for c in ("/", "\\", ":", "\0"))
+            ):
+                raise ValueError("files contains an invalid bundle filename")
+            if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+                raise ValueError("files contains an invalid SHA-256 digest")
     except (UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         result.error = f"{MANIFEST_FILE} is not a readable bundle manifest ({exc})"
         return result
+    except OSError as exc:
+        result.error = f"bundle is unreadable ({exc})"
+        return result
 
-    for name, digest in sorted(expected.items()):
-        path = root / name
-        if not path.is_file():
-            result.missing.append(name)
-        elif sha256_bytes(path.read_bytes()) == digest:
-            result.verified.append(name)
-        else:
-            result.altered.append(name)
+    try:
+        for name, digest in sorted(expected.items()):
+            path = root / name
+            if path.is_symlink():
+                result.error = f"bundle filename {name!r} must not be a symbolic link"
+                return result
+            if not path.is_file():
+                result.missing.append(name)
+            elif sha256_bytes(path.read_bytes()) == digest:
+                result.verified.append(name)
+            else:
+                result.altered.append(name)
 
-    present = {p.name for p in root.iterdir() if p.is_file()}
-    result.unexpected = sorted(present - set(expected) - {MANIFEST_FILE})
+        # Added directories can carry documents too; they are not part of a
+        # flat evidence bundle and must not disappear from the check.
+        present = {p.name for p in root.iterdir()}
+        result.unexpected = sorted(present - set(expected) - {MANIFEST_FILE})
+    except OSError as exc:
+        result.error = f"bundle is unreadable ({exc})"
     return result
