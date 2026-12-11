@@ -408,7 +408,9 @@ def _write_atomic(path: Path, text: str) -> None:
     it would read as a complete record of an incomplete truth.
     """
     temporary = path.with_name(f".{path.name}.tmp")
-    temporary.write_text(text, encoding="utf-8")
+    # The returned anchor hashes these UTF-8 bytes. Text-mode writes would
+    # translate LF to CRLF on Windows and make that anchor unreproducible.
+    temporary.write_bytes(text.encode("utf-8"))
     temporary.replace(path)
 
 
