@@ -259,6 +259,8 @@ def _local_records(lines: list[str]) -> list[dict[str, Any]]:
     """
     import json
 
+    from rootsign.sdk.chain import _local_record_error
+
     records = []
     for line in lines:
         try:
@@ -266,7 +268,7 @@ def _local_records(lines: list[str]) -> list[dict[str, Any]]:
         except json.JSONDecodeError:
             continue
         if (
-            isinstance(record, dict)
+            _local_record_error(record) is None
             and record.get("event_type", "ACTION_RECORD") == "ACTION_RECORD"
         ):
             records.append(record)

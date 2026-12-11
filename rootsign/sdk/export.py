@@ -303,7 +303,11 @@ def _build_verification(evidence: SessionEvidence) -> dict[str, Any]:
                 "tool_name": action.get("tool_name"),
                 "prev_action_hash": action.get("prev_action_hash"),
                 "self_hash": action.get("self_hash"),
-                "chain_status": _record_status(verdict, sequence, first_invalid),
+                "chain_status": (
+                    "verified"
+                    if result.seal_failed
+                    else _record_status(verdict, sequence, first_invalid)
+                ),
             }
         )
 
@@ -417,8 +421,10 @@ def _load_receipt_for(session_id: str, path: Path) -> dict[str, Any] | None:
 
 
 def _record_status(verdict: str, sequence: Any, first_invalid: int | None) -> str:
-    if verdict == "VALID" or first_invalid is None or not isinstance(sequence, int):
+    if verdict == "VALID":
         return "verified"
+    if first_invalid is None or not isinstance(sequence, int):
+        return "unverified"
     if sequence < first_invalid:
         return "verified"
     if sequence == first_invalid:
@@ -650,7 +656,7 @@ def load_local_session(jsonl_path: str | os.PathLike[str]) -> SessionEvidence:
     Works on a spool file for the same reason `verify --local` does: a spooled
     session is an ordinary session file (ADR-013 Decision 4).
     """
-    from rootsign.sdk.chain import verify_session_local
+    from rootsign.sdk.chain import _local_record_error, verify_session_local
 
     path = Path(jsonl_path).expanduser()
     if not path.exists():
@@ -664,7 +670,7 @@ def load_local_session(jsonl_path: str | os.PathLike[str]) -> SessionEvidence:
     recorded_by: str | None = None
     session_id: str | None = None
 
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
         try:
@@ -675,6 +681,10 @@ def load_local_session(jsonl_path: str | os.PathLike[str]) -> SessionEvidence:
             # lands in the bundle. Skipping here keeps the timeline building.
             continue
 
+        if _local_record_error(record) is not None:
+            # The verifier reports corruption. Keep the usable evidence and
+            # never coerce a malformed record into a plausible timeline.
+            continue
         session_id = session_id or record.get("session_id")
         event_type = record.get("event_type", "ACTION_RECORD")
         payload = record.get("payload") or {}
