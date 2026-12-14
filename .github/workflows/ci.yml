@@ -580,6 +580,15 @@ jobs:
             # json-repair 0.25.2: crewai pins it, so the fix is unreachable.
             # Dependabot alert #16 (tolerable_risk).
             GHSA-xf7x-x43h-rpqh
+            # orjson 3.11.9: every release through 3.13.0, the latest, is
+            # affected, so no fix exists. Only the crewai (chromadb) and
+            # langgraph (langgraph-sdk, langsmith) extras install it; rootsign
+            # never imports it, and hashes with the standard library's json.
+            # Unreviewed in GitHub's database, so no Dependabot alert yet:
+            # dismiss one if it opens. Drop these once orjson ships a fix.
+            GHSA-8w9h-qcf8-jg86
+            GHSA-xx49-6mph-j9xm
+            GHSA-x24x-6cph-g679
           )
           args=()
           for id in "${ignores[@]}"; do args+=(--ignore "$id"); done
