@@ -235,7 +235,7 @@ The proxy is an ASGI app built with FastAPI. It reads each JSON-RPC request, and
 ## Limitations
 
 <Warning>
-  **Start the proxy inside a session.** `create_proxy_app()` itself does not need one, but each `tools/call` does. Without an active `rootsign.session()` or explicit `ctx=` and `client=`, the call fails with `RootSignNotInitializedError`.
+  **Start the proxy inside a session.** `create_proxy_app()` itself does not need one, but each `tools/call` does. Without an active `rootsign.session()` or explicit `ctx=` and `client=`, the call fails with `RootSignNotInitializedError`. Stop it before the block ends, as the example does: a `tools/call` after the session has closed fails with `SessionClosedError`.
 </Warning>
 
 - **Streamable HTTP only.** The proxy is an HTTP service, so it cannot sit in front of an MCP server that a client launches over stdio.

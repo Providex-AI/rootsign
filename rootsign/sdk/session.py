@@ -12,6 +12,7 @@ will skip the duplicate emit. SESSION_CLOSE always fires on exit.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 from collections.abc import AsyncIterator
@@ -158,6 +159,15 @@ async def session(
     The yielded SessionContext exposes `.session_id`, `.agent_id`, and the
     monotonic sequence counter.
 
+    When the body ends the session stops admitting calls, waits up to
+    `ROOTSIGN_SESSION_CLOSE_TIMEOUT` seconds for the traced calls and decisions
+    still running in it (a task started inside the block, say), and then
+    writes SESSION_CLOSE, so their records land inside the seal. A call still
+    running after that is counted as missing, and the session verifies
+    INCOMPLETE. A body interrupted by Ctrl-C or cancellation closes without
+    waiting. Afterwards a traced call or `record_decision()` on the session
+    raises `SessionClosedError` before anything runs (ADR-016 amendment).
+
     Raises:
         RootSignNotInitializedError: neither `rootsign.init()` was called nor
             both `agent_id=` and `client=` were passed.
@@ -209,6 +219,7 @@ async def session(
         raise
 
     close_status = "completed"
+    interrupted = False
     # Publish (ctx, client) for implicit resolution by the tracers (ADR-012
     # Decision 3). Set AFTER SESSION_OPEN so nothing can emit an ACTION_RECORD
     # into a session that hasn't been opened yet. Always reset in the finally —
@@ -216,11 +227,33 @@ async def session(
     ambient_token = facade._set_current_session(ctx, client)
     try:
         yield ctx
-    except BaseException:
+    except BaseException as exc:
         close_status = "failed"
+        # Ctrl-C, cancellation, SystemExit: nobody should wait on the close.
+        interrupted = not isinstance(exc, Exception)
         raise
     finally:
         facade._reset_current_session(ambient_token)
+        # Close the door on calls before anything is flushed or sealed: no new
+        # ones, and those still running get to finish and record (ADR-016
+        # amendment). One still running after the wait is counted as missing
+        # rather than written after the seal, where it would read as tampering.
+        cancelled: asyncio.CancelledError | None = None
+        try:
+            timeout = 0.0 if interrupted else facade._active_settings().SESSION_CLOSE_TIMEOUT
+            missing = await ctx._close_calls(timeout)
+        except asyncio.CancelledError as exc:
+            # Cancelled while waiting: close now, and let the cancellation
+            # through once the close is written.
+            cancelled = exc
+            missing = ctx._close_now()
+        if missing:
+            logger.warning(
+                "rootsign: session %s closed with %d tool call(s) still running; their "
+                "records will not be written, and the session verifies INCOMPLETE",
+                ctx.session_id,
+                missing,
+            )
         # Flush any buffered ACTION_RECORDs BEFORE emitting SESSION_CLOSE so
         # every action is persisted ahead of the session's terminal record
         # (ADR-009 Decision 5). Duck-typed — works with any client exposing
@@ -253,7 +286,7 @@ async def session(
                     "emitted_at": datetime.now(timezone.utc).isoformat(),
                     "payload": {
                         "status": close_status,
-                        "metadata": {"total_actions": ctx.current_sequence},
+                        "metadata": {"total_actions": ctx.current_sequence + missing},
                     },
                 }
             )
@@ -275,5 +308,7 @@ async def session(
         # one outlives the session by contract.
         if owns_client:
             await facade._maybe_close(client)
+        if cancelled is not None:
+            raise cancelled
         if lost_close is not None and close_status == "completed":
             raise lost_close

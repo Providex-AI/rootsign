@@ -143,6 +143,22 @@ session could not be opened (the store refused SESSION_OPEN: UNKNOWN_AGENT: agen
   Before RootSign 0.4.0, a session that could not be opened raised the underlying `PermissionError` or `OSError` instead.
 </Info>
 
+### SessionClosedError
+
+A traced call, a wrapped tool or `record_decision()` reached a session whose `async with` block had already ended: from a task started inside the block, from a function decorated with `session_context=ctx`, or through a `ctx` kept after the block. It is raised before the function runs, and nothing is recorded.
+
+```text
+session <session_id> has closed, so tool 'fetch_filing' cannot be recorded in it. A recorded call must start inside its `async with rootsign.session(...)` block; work that outlives the block needs a session of its own.
+```
+
+Finish the work inside the block, for example by awaiting the tasks it starts, or open a session for the work that runs later. A call already running when the block ends is waited for, up to [`ROOTSIGN_SESSION_CLOSE_TIMEOUT`](/reference/configuration#sessions); one still running after that has no record, the session verifies as `INCOMPLETE`, and RootSign logs a `WARNING`, or raises `RecordPersistenceError` from that call under `ROOTSIGN_ON_RECORD_LOSS=fail`.
+
+It is also the exception a store raises internally when it refuses a record for a closed session, with the error code `SESSION_CLOSED`; see [Ingest errors](#ingest-errors).
+
+<Info>
+  Raising it in the SDK was added after RootSign 0.6.0. In 0.6.0 and earlier the call ran, and its record was written after the session's seal, so the session verified as `TAMPERED`.
+</Info>
+
 ## Setup
 
 ### RootSignNotInitializedError
@@ -180,7 +196,7 @@ Reserved for chained approval escalations. This version never raises it.
 
 ## Ingest errors
 
-`IngestError` and its subclasses are raised inside the store when it refuses a record, and are turned into an error code in the store's response. They do not reach your code. You see the codes in `rootsign-admin sync` output and in sync receipts.
+`IngestError` and its subclasses are raised inside the store when it refuses a record, and are turned into an error code in the store's response. They do not reach your code, except [`SessionClosedError`](#sessionclosederror), which the SDK also raises. You see the codes in `rootsign-admin sync` output and in sync receipts.
 
 | Exception | Error code |
 | --- | --- |
