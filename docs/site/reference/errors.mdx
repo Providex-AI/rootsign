@@ -156,7 +156,7 @@ Finish the work inside the block, for example by awaiting the tasks it starts, o
 It is also the exception a store raises internally when it refuses a record for a closed session, with the error code `SESSION_CLOSED`; see [Ingest errors](#ingest-errors).
 
 <Info>
-  Raising it in the SDK was added after RootSign 0.6.0. In 0.6.0 and earlier the call ran, and its record was written after the session's seal, so the session verified as `TAMPERED`.
+  Raising it in the SDK was added in RootSign 0.7.0. In 0.6.0 and earlier the call ran, and its record was written after the session's seal, so the session verified as `TAMPERED`.
 </Info>
 
 ## Setup
