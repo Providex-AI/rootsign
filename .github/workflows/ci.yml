@@ -209,7 +209,8 @@ jobs:
         include:
           - { line: '0.2.x', spec: '~=0.2.0', prefix: '0.2.' }
           - { line: '0.6.x', spec: '~=0.6.0', prefix: '0.6.' }
-          - { line: '1.x', spec: '~=1.0', prefix: '1.' }
+          # Not 1.15.53: its `import crewai` fails (no jinja2), as in pyproject.
+          - { line: '1.x', spec: '~=1.0,!=1.15.53', prefix: '1.' }
     env:
       ROOTSIGN_SKIP_DB_BOOTSTRAP: '1'
     steps:
