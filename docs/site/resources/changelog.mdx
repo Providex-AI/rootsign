@@ -15,6 +15,7 @@ Every RootSign release, newest first, with the changes that matter when you upgr
   **Fixes**
 
   - The JSONL backend refuses a record for a session it has already closed, with `SESSION_CLOSED`, as PostgreSQL does and the ingest specification requires, and writes nothing. It appended the record after the session's seal, so a session recorded honestly verified `TAMPERED`, for example when a tool bound to a session with `session_context=` ran again after the session ended. `rootsign verify` also says a decision or approval was "added, removed or edited" where it said "edited", since the seal cannot tell which. ([#135](https://github.com/Providex-AI/rootsign/pull/135))
+  - `pip install 'rootsign[crewai]'` skips CrewAI 1.15.53, which cannot be imported: it no longer installs `jinja2`, which `import crewai` needs, so the import fails with `ModuleNotFoundError: No module named 'jinja2'`. pip picks the release before it instead. If you already have 1.15.53, install `jinja2` or another CrewAI release. ([#139](https://github.com/Providex-AI/rootsign/pull/139))
 </Update>
 
 <Update label="v0.6.0" description="December 4, 2026">
