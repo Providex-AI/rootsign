@@ -1,6 +1,7 @@
 """The exported anchor must describe actual bytes on every operating system."""
 
 from rootsign.sdk.export import check_bundle, export_local, sha256_bytes, write_bundle
+from rootsign.sdk.receipt import append_attempt, sha256_file
 from rootsign.sdk.report import attach_reports
 from tests.support.session_files import write_session_file
 
@@ -16,7 +17,5 @@ def test_bundle_bytes_match_manifest_and_printed_anchor(tmp_path):
 
 
 def test_receipt_anchor_describes_the_written_bytes(tmp_path):
-    from rootsign.sdk.receipt import append_attempt, sha256_file
-
     path, anchor = append_attempt("local-session", {"fixture": True}, tmp_path / "spool")
     assert sha256_file(path) == anchor

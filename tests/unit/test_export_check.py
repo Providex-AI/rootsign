@@ -30,6 +30,7 @@ from rootsign.sdk.export import (
     BundleExists,
     check_bundle,
     export_local,
+    sha256_bytes,
     sha256_text,
     write_bundle,
 )
@@ -69,8 +70,6 @@ class TestWriting:
         that has nothing to do with tampering.
         """
         on_disk = (written / MANIFEST_FILE).read_bytes()
-
-        from rootsign.sdk.export import sha256_bytes
 
         assert sha256_bytes(on_disk) == bundle.manifest_hash
         assert json.loads(on_disk) == bundle.manifest
