@@ -19,7 +19,7 @@ from typing import Literal
 
 from pathlib import Path
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -89,6 +89,12 @@ class SDKSettings(BaseSettings):
     # buffered records are flushed after the tool has already returned, so
     # there is no caller left to raise into.
     ON_RECORD_LOSS: Literal["warn", "fail"] = "warn"
+
+    # How long closing a session waits, in seconds, for traced calls still
+    # running in it, so their records land inside the seal (ADR-016
+    # amendment). A call still running after this is counted as missing and
+    # the session verifies INCOMPLETE. 0 closes without waiting.
+    SESSION_CLOSE_TIMEOUT: float = Field(default=30.0, ge=0)
 
     # HttpIngestClient transport knobs (ADR-013 Decisions 2-3). HTTP_MAX_RETRIES
     # is the cap on **total attempts** per request, not retries after the first

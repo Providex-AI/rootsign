@@ -83,7 +83,7 @@ VALID ✓  —  2 records, chain intact
   `@rootsign.trace()` always returns an async function, even when the function you decorate is synchronous. Call it with `await`, as `lookup_customer` is called above. Calling it without `await` returns a coroutine and nothing runs or gets recorded.
 </Warning>
 
-Calls must happen inside `async with rootsign.session(...)`. Outside a session, the call raises `RootSignNotInitializedError` with the two lines that fix it.
+Calls must happen inside `async with rootsign.session(...)`. Outside a session, the call raises `RootSignNotInitializedError` with the two lines that fix it. When the block ends, the session waits for calls still running in it, such as one in a task you started inside the block, up to [`ROOTSIGN_SESSION_CLOSE_TIMEOUT`](/reference/configuration#sessions). A call that reaches the session after it has closed raises `SessionClosedError` before the function runs.
 
 ## Options
 
