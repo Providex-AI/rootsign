@@ -270,6 +270,14 @@ On JSONL the line landed after the seal, and the session verified `TAMPERED`.
   the close, a traced call or `record_decision()` on the session raises
   `SessionClosedError` before anything runs. A body interrupted by Ctrl-C,
   cancellation or `SystemExit` closes without waiting.
+- **One turn for tasks just created** (0.7.1, founder decision 2026-12-20).
+  `asyncio.create_task()` only schedules a task, so one created on the
+  block's last line had not started when the close stopped admitting calls,
+  and its call was refused. The close now yields to the event loop once
+  first. A task that awaits anything before its call is still refused:
+  admitting it would mean tracking every task created in the session, which
+  needs a task factory on the caller's event loop, too invasive for a
+  recording library.
 - **A call still running past the wait is counted as missing.** The close
   adds it to `final_sequence` and its record is never written, so the session
   verifies `INCOMPLETE`, as #124 does for a lost write: a call that ran never

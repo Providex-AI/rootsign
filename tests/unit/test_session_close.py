@@ -108,6 +108,38 @@ class TestACallStillRunningAtTheClose:
         assert _lines(client, ctx)[-1]["payload"]["status"] == "failed"
         _assert_sealed(client, ctx)
 
+    async def test_a_task_created_on_the_last_line_is_waited_for(self, client):
+        # create_task() only schedules the task: it has not started when the block ends.
+        @rootsign.trace(tool_name="fetch")
+        async def fetch(n: int) -> int:
+            await asyncio.sleep(0.05)
+            return n
+
+        async with _session(client) as ctx:
+            task = asyncio.create_task(fetch(7))
+
+        assert await task == 7
+        assert _events(client, ctx) == ["SESSION_OPEN", "ACTION_RECORD", "SESSION_CLOSE"]
+        _assert_sealed(client, ctx)
+
+    async def test_one_that_awaits_something_first_is_still_refused(self, client):
+        # The close gives a new task one turn of the event loop, not more.
+        @rootsign.trace(tool_name="fetch")
+        async def fetch(n: int) -> int:
+            return n
+
+        async def prepare_then_fetch() -> int:
+            await asyncio.sleep(0)
+            return await fetch(7)
+
+        async with _session(client) as ctx:
+            task = asyncio.create_task(prepare_then_fetch())
+
+        with pytest.raises(SessionClosedError):
+            await task
+        assert _events(client, ctx) == ["SESSION_OPEN", "SESSION_CLOSE"]
+        _assert_sealed(client, ctx)
+
     async def test_a_call_cancelled_inside_the_session_is_recorded_as_before(self, client):
         @rootsign.trace(tool_name="hangs")
         async def hangs() -> None:

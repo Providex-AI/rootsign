@@ -11,6 +11,7 @@ Every RootSign release, newest first, with the changes that matter when you upgr
   **Fixes**
 
   - Evidence bundles and sync receipts now preserve the exact UTF-8 bytes used to compute their hashes on Windows. Bundles exported on Windows by RootSign 0.7.0 and earlier still fail `--check` if affected by newline translation; re-export them from the original session and record the new manifest anchor. ([#137](https://github.com/Providex-AI/rootsign/pull/137))
+  - A tool call in a task created on the `async with` block's last line is recorded. `asyncio.create_task()` only schedules a task, so it had not started when the session stopped taking calls, and its call was refused with `SessionClosedError`. The session now gives the event loop one turn first. A task that awaits anything else before its call is still refused, so await the tasks you start inside the block. ([#145](https://github.com/Providex-AI/rootsign/pull/145))
 </Update>
 
 <Update label="v0.7.0" description="December 18, 2026">
