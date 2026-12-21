@@ -151,7 +151,7 @@ A traced call, a wrapped tool or `record_decision()` reached a session whose `as
 session <session_id> has closed, so tool 'fetch_filing' cannot be recorded in it. A recorded call must start inside its `async with rootsign.session(...)` block; work that outlives the block needs a session of its own.
 ```
 
-Finish the work inside the block, for example by awaiting the tasks it starts, or open a session for the work that runs later. A call already running when the block ends is waited for, up to [`ROOTSIGN_SESSION_CLOSE_TIMEOUT`](/reference/configuration#sessions); one still running after that has no record, the session verifies as `INCOMPLETE`, and RootSign logs a `WARNING`, or raises `RecordPersistenceError` from that call under `ROOTSIGN_ON_RECORD_LOSS=fail`.
+Finish the work inside the block, for example by awaiting the tasks it starts, or open a session for the work that runs later. A task created on the block's last line that makes its call straight away is admitted: the session gives the event loop one turn before it stops taking calls. One that awaits anything else first is refused. A call already running when the block ends is waited for, up to [`ROOTSIGN_SESSION_CLOSE_TIMEOUT`](/reference/configuration#sessions); one still running after that has no record, the session verifies as `INCOMPLETE`, and RootSign logs a `WARNING`, or raises `RecordPersistenceError` from that call under `ROOTSIGN_ON_RECORD_LOSS=fail`.
 
 It is also the exception a store raises internally when it refuses a record for a closed session, with the error code `SESSION_CLOSED`; see [Ingest errors](#ingest-errors).
 
