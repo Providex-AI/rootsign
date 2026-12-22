@@ -79,6 +79,9 @@ class VerifyResult:
     seal: SealCheck | None = None
     #: Whether the session carries a seal at all, checked or not.
     seal_present: bool = False
+    #: False when the file could not be read as records, so no hash was checked
+    #: and nothing is known about the records that did parse.
+    chain_walked: bool = True
 
     @property
     def valid(self) -> bool:
@@ -231,6 +234,7 @@ def verify_session_local(jsonl_path: str, *, require_seal: bool = False) -> Veri
     """
     result, records = _verify_chain_local(jsonl_path)
     if records is None:
+        result.chain_walked = False
         return result
     check, seal = _local_seal(records)
     return _with_seal(result, check, seal, require_seal=require_seal)
@@ -288,6 +292,9 @@ def _local_record_error(record: Any) -> str | None:
 
 def _verify_chain_local(jsonl_path: str) -> tuple[VerifyResult, list[dict[str, Any]] | None]:
     """Walk the chain of a session file. Records come back when the file parsed.
+
+    `None` in their place means the walk never started: the file was empty or a
+    line was unreadable.
 
     Each line of the file is a JSON object representing one Action record
     with at least: `session_id`, `sequence_number`, `self_hash`,

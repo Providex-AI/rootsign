@@ -286,7 +286,8 @@ def _build_verification(evidence: SessionEvidence) -> dict[str, Any]:
     Record status is deliberately three-valued. A verifier walks until it
     finds a break and then stops, so it has said nothing about the records
     after it — calling those `verified` would be the bundle claiming proof
-    nobody produced.
+    nobody produced. The same goes for every record when a line of the file
+    was unreadable and the walk never started (`chain_walked`).
     """
     result = evidence.verify
     verdict = getattr(result.verdict, "value", result.verdict)
@@ -304,9 +305,9 @@ def _build_verification(evidence: SessionEvidence) -> dict[str, Any]:
                 "prev_action_hash": action.get("prev_action_hash"),
                 "self_hash": action.get("self_hash"),
                 "chain_status": (
-                    "verified"
-                    if result.seal_failed
-                    else _record_status(verdict, sequence, first_invalid)
+                    _record_status(verdict, sequence, first_invalid)
+                    if result.chain_walked
+                    else "unverified"
                 ),
             }
         )
@@ -421,10 +422,8 @@ def _load_receipt_for(session_id: str, path: Path) -> dict[str, Any] | None:
 
 
 def _record_status(verdict: str, sequence: Any, first_invalid: int | None) -> str:
-    if verdict == "VALID":
+    if verdict == "VALID" or first_invalid is None or not isinstance(sequence, int):
         return "verified"
-    if first_invalid is None or not isinstance(sequence, int):
-        return "unverified"
     if sequence < first_invalid:
         return "verified"
     if sequence == first_invalid:

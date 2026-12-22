@@ -88,3 +88,38 @@ def test_legacy_actions_and_future_annotations_remain_readable(tmp_path):
     del action["event_type"]
     path.write_text(json.dumps(action) + '\n{"event_type":"FUTURE_ANNOTATION"}\n')
     assert verify_session_local(str(path)).valid
+
+
+def _statuses(path):
+    from rootsign.sdk.export import export_local
+
+    verification = export_local(path).verification
+    return verification["verdict"], [r["chain_status"] for r in verification["records"]]
+
+
+def test_a_mid_session_spool_file_still_exports_verified_records(tmp_path):
+    """INCOMPLETE because of the seal, not the chain: every record was walked."""
+    path = write_session_file(tmp_path, actions=3)
+    lines = path.read_text().splitlines()
+    path.write_text("\n".join(ln for ln in lines if "SESSION_OPEN" not in ln) + "\n")
+    assert _statuses(path) == ("INCOMPLETE", ["verified"] * 3)
+
+
+@pytest.mark.parametrize("bad_line", ["null", '{"event_type":'])
+@pytest.mark.parametrize("at_end", [True, False])
+def test_records_are_unverified_when_the_walk_never_started(tmp_path, bad_line, at_end):
+    path = write_session_file(tmp_path, actions=2)
+    lines = path.read_text().splitlines()
+    lines.insert(len(lines) if at_end else 1, bad_line)
+    path.write_text("\n".join(lines) + "\n")
+
+    assert not verify_session_local(str(path)).chain_walked
+    assert _statuses(path) == ("TAMPERED", ["unverified"] * 2)
+
+
+def test_a_failed_seal_does_not_unverify_a_walked_chain(tmp_path):
+    path = write_session_file(tmp_path, actions=2)
+    path.write_text(path.read_text().replace("quarterly run", "edited run"))
+    result = verify_session_local(str(path))
+    assert result.seal_failed and result.chain_walked
+    assert _statuses(path) == ("TAMPERED", ["verified"] * 2)

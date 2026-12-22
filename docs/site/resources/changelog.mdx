@@ -7,6 +7,12 @@ keywords: ["changelog", "release notes", "rootsign releases", "upgrade", "v0.7.1
 
 Every RootSign release, newest first, with the changes that matter when you upgrade. Each entry links to the full release notes on GitHub. When changes are merged on `main` but not yet released, an Unreleased entry at the top lists them, and the pages on this site already describe that behaviour with a note naming the release that changed it.
 
+<Update label="Unreleased" description="Merged since v0.7.1">
+  **Fixes**
+
+  - A malformed record in a session file is reported as `TAMPERED`, with its line number, by `rootsign verify --local` and `rootsign export --local`. A line that was valid JSON but not a record, such as `null`, or a record with an unusable `sequence_number`, `payload` or `seal`, could end in a traceback. When a line cannot be read, the hash chain is not checked, so the bundle now marks the session's records `unverified` where it said `verified`. ([#143](https://github.com/Providex-AI/rootsign/pull/143))
+</Update>
+
 <Update label="v0.7.1" description="December 20, 2026">
   **Evidence bundles on Windows, and tasks started at the end of a session.** A bundle exported on Windows now passes its own `--check`, and a tool call from a task created on a session block's last line is recorded instead of refused. **When you upgrade:** re-export any bundle you exported on Windows with 0.7.0 or earlier, and record its new manifest hash. Nothing else changes: no migration, and 0.7.x stays supported.
 
