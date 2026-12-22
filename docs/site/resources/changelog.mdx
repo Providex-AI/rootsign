@@ -1,11 +1,22 @@
 ---
 title: "RootSign changelog: every release and how to upgrade"
 sidebarTitle: "Changelog"
-description: "What changed in each RootSign release from v0.1.0 to v0.7.0, with the steps to take when you upgrade and a link to the full release notes for each."
-keywords: ["changelog", "release notes", "rootsign releases", "upgrade", "v0.7.0"]
+description: "What changed in each RootSign release from v0.1.0 to v0.7.1, with the steps to take when you upgrade and a link to the full release notes for each."
+keywords: ["changelog", "release notes", "rootsign releases", "upgrade", "v0.7.1"]
 ---
 
 Every RootSign release, newest first, with the changes that matter when you upgrade. Each entry links to the full release notes on GitHub. When changes are merged on `main` but not yet released, an Unreleased entry at the top lists them, and the pages on this site already describe that behaviour with a note naming the release that changed it.
+
+<Update label="v0.7.1" description="December 20, 2026">
+  **Evidence bundles on Windows, and tasks started at the end of a session.** A bundle exported on Windows now passes its own `--check`, and a tool call from a task created on a session block's last line is recorded instead of refused. **When you upgrade:** re-export any bundle you exported on Windows with 0.7.0 or earlier, and record its new manifest hash. Nothing else changes: no migration, and 0.7.x stays supported.
+
+  **Fixes**
+
+  - Evidence bundles and sync receipts now preserve the exact UTF-8 bytes used to compute their hashes on Windows. Bundles exported on Windows by RootSign 0.7.0 and earlier still fail `--check`; re-export them from the original session and record the new manifest anchor. ([#137](https://github.com/Providex-AI/rootsign/pull/137))
+  - A tool call in a task created on the `async with` block's last line is recorded. `asyncio.create_task()` only schedules a task, so it had not started when the session stopped taking calls, and its call was refused with `SessionClosedError`. The session now gives the event loop one turn first. A task that awaits anything else before its call is still refused, so await the tasks you start inside the block. ([#145](https://github.com/Providex-AI/rootsign/pull/145))
+
+  [Full release notes](https://github.com/Providex-AI/rootsign/releases/tag/v0.7.1)
+</Update>
 
 <Update label="v0.7.0" description="December 18, 2026">
   **A session ends when its calls do.** Closing a session now waits for the calls still running in it and then refuses new ones, so a call that outlives its session can no longer make an honest session verify `TAMPERED`. **When you upgrade:** closing a session can wait, up to `ROOTSIGN_SESSION_CLOSE_TIMEOUT` (30 seconds by default); a call that reaches a closed session raises `SessionClosedError` before it runs, so await the tasks you start inside the block; and `rootsign verify` says a decision or approval was "added, removed or edited" where it said "edited". No migration is needed. 0.6.x is no longer supported.
