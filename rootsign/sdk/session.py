@@ -164,8 +164,9 @@ async def session(
     still running in it (a task started inside the block, say), and then
     writes SESSION_CLOSE, so their records land inside the seal. A call still
     running after that is counted as missing, and the session verifies
-    INCOMPLETE. A body interrupted by Ctrl-C or cancellation closes without
-    waiting. Afterwards a traced call or `record_decision()` on the session
+    INCOMPLETE. A task created on the block's last line gets one turn of the
+    event loop to start its call first. A body interrupted by Ctrl-C or
+    cancellation closes without waiting. Afterwards a traced call or `record_decision()` on the session
     raises `SessionClosedError` before anything runs (ADR-016 amendment).
 
     Raises:
@@ -241,6 +242,12 @@ async def session(
         cancelled: asyncio.CancelledError | None = None
         try:
             timeout = 0.0 if interrupted else facade._active_settings().SESSION_CLOSE_TIMEOUT
+            if not interrupted:
+                # One turn of the event loop first, while the session still
+                # admits calls: a task created on the block's last line has not
+                # started yet, and its call would otherwise be refused. A task
+                # that awaits something else before its call still is.
+                await asyncio.sleep(0)
             missing = await ctx._close_calls(timeout)
         except asyncio.CancelledError as exc:
             # Cancelled while waiting: close now, and let the cancellation

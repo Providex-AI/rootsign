@@ -30,6 +30,7 @@ from rootsign.sdk.export import (
     BundleExists,
     check_bundle,
     export_local,
+    sha256_bytes,
     sha256_text,
     write_bundle,
 )
@@ -68,9 +69,9 @@ class TestWriting:
         nobody could ever reproduce — and every check would fail for a reason
         that has nothing to do with tampering.
         """
-        on_disk = (written / MANIFEST_FILE).read_text()
+        on_disk = (written / MANIFEST_FILE).read_bytes()
 
-        assert sha256_text(on_disk) == bundle.manifest_hash
+        assert sha256_bytes(on_disk) == bundle.manifest_hash
         assert json.loads(on_disk) == bundle.manifest
 
     def test_writing_over_an_existing_bundle_is_refused(self, tmp_path, bundle):
@@ -153,7 +154,7 @@ class TestCheckingATamperedBundle:
         the value from export time can see that it moved.
         """
         forged = (written / "timeline.json").read_text().replace("send_email", "refund_card")
-        (written / "timeline.json").write_text(forged)
+        (written / "timeline.json").write_bytes(forged.encode("utf-8"))
 
         manifest = json.loads((written / MANIFEST_FILE).read_text())
         manifest["files"]["timeline.json"] = sha256_text(forged)
