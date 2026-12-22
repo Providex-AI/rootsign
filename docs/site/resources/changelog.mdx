@@ -7,6 +7,12 @@ keywords: ["changelog", "release notes", "rootsign releases", "upgrade", "v0.7.1
 
 Every RootSign release, newest first, with the changes that matter when you upgrade. Each entry links to the full release notes on GitHub. When changes are merged on `main` but not yet released, an Unreleased entry at the top lists them, and the pages on this site already describe that behaviour with a note naming the release that changed it.
 
+<Update label="Unreleased" description="Merged since v0.7.1">
+  **Fixes**
+
+  - The JSONL backend no longer acknowledges a record it wrote only part of. A short write is now finished before the record is accepted. When a write fails partway, for example because the disk is full, the partial line is removed, so the next record is not appended to it: the session verifies `INCOMPLETE` with the lost record's sequence number, where it verified `TAMPERED` (`malformed JSON`) although nothing was edited. The agent registry, `agents.jsonl`, is written the same way. ([#142](https://github.com/Providex-AI/rootsign/pull/142))
+</Update>
+
 <Update label="v0.7.1" description="December 20, 2026">
   **Evidence bundles on Windows, and tasks started at the end of a session.** A bundle exported on Windows now passes its own `--check`, and a tool call from a task created on a session block's last line is recorded instead of refused. **When you upgrade:** re-export any bundle you exported on Windows with 0.7.0 or earlier, and record its new manifest hash. Nothing else changes: no migration, and 0.7.x stays supported.
 

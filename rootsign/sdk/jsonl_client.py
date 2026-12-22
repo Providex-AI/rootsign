@@ -299,7 +299,8 @@ class JsonlIngestClient(_FailsOnRecordLoss, IngestClient):
         path.parent.mkdir(parents=True, exist_ok=True)
         line = json.dumps(record, ensure_ascii=True, separators=(",", ":")) + "\n"
         # O_APPEND plus the single-writer contract keeps appends in order,
-        # including when the OS requires several writes for one line.
+        # including when the OS requires several writes for one line; fsync per
+        # policy so a crash never loses a chain-critical link to the page cache.
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         try:
             write_all(fd, line.encode("utf-8"))
