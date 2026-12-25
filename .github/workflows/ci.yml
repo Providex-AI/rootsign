@@ -607,6 +607,11 @@ jobs:
             GHSA-8w9h-qcf8-jg86
             GHSA-xx49-6mph-j9xm
             GHSA-x24x-6cph-g679
+            # pillow 13.0.0: every release through 13.0.0, the latest, is
+            # affected, so no fix exists. Only the crewai extra installs it
+            # (crewai -> pdfplumber); rootsign never imports it. Dependabot
+            # alert #110 (tolerable_risk). Drop this once Pillow ships a fix.
+            GHSA-rr9w-vmjp-9cg9
           )
           args=()
           for id in "${ignores[@]}"; do args+=(--ignore "$id"); done

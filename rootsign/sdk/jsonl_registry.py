@@ -23,6 +23,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from rootsign.sdk._file_io import write_all
+
 
 def _registry_path(data_dir: str | os.PathLike[str]) -> Path:
     return Path(data_dir).expanduser() / "agents.jsonl"
@@ -73,7 +75,7 @@ def get_or_create_agent(
     line = json.dumps(agent, ensure_ascii=True, separators=(",", ":")) + "\n"
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     try:
-        os.write(fd, line.encode("utf-8"))
+        write_all(fd, line.encode("utf-8"))
         os.fsync(fd)
     finally:
         os.close(fd)
