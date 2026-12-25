@@ -79,6 +79,9 @@ class VerifyResult:
     seal: SealCheck | None = None
     #: Whether the session carries a seal at all, checked or not.
     seal_present: bool = False
+    #: False when the file could not be read as records, so no hash was checked
+    #: and nothing is known about the records that did parse.
+    chain_walked: bool = True
 
     @property
     def valid(self) -> bool:
@@ -231,6 +234,7 @@ def verify_session_local(jsonl_path: str, *, require_seal: bool = False) -> Veri
     """
     result, records = _verify_chain_local(jsonl_path)
     if records is None:
+        result.chain_walked = False
         return result
     check, seal = _local_seal(records)
     return _with_seal(result, check, seal, require_seal=require_seal)
@@ -259,8 +263,38 @@ def _local_seal(records: list[dict[str, Any]]) -> tuple[SealCheck | None, dict[s
     return check_seal(seal, facts), seal
 
 
+def _local_record_error(record: Any) -> str | None:
+    """Validate the shapes the offline readers need, without coercing evidence.
+
+    Legacy flat actions and future file annotations remain readable. In
+    particular, do not parse sequence numbers with int(): a rehashed string,
+    bool or float is still not a valid position in a 1-based action chain.
+    """
+    if not isinstance(record, dict):
+        return "record must be a JSON object"
+    event_type = record.get("event_type", "ACTION_RECORD")
+    if not isinstance(event_type, str):
+        return "event_type must be a string"
+    if event_type == "ACTION_RECORD":
+        sequence = record.get("sequence_number")
+        if type(sequence) is not int or sequence < 1:
+            return "sequence_number must be a positive integer"
+    elif event_type in ("SESSION_OPEN", "SESSION_CLOSE", "DECISION_RECORD", "APPROVAL_RECORD"):
+        payload = record.get("payload")
+        if payload is not None and not isinstance(payload, dict):
+            return "payload must be a JSON object"
+        if event_type == "SESSION_CLOSE" and isinstance(payload, dict):
+            seal = payload.get("seal")
+            if seal is not None and not isinstance(seal, dict):
+                return "payload.seal must be a JSON object"
+    return None
+
+
 def _verify_chain_local(jsonl_path: str) -> tuple[VerifyResult, list[dict[str, Any]] | None]:
     """Walk the chain of a session file. Records come back when the file parsed.
+
+    `None` in their place means the walk never started: the file was empty or a
+    line was unreadable.
 
     Each line of the file is a JSON object representing one Action record
     with at least: `session_id`, `sequence_number`, `self_hash`,
@@ -294,7 +328,7 @@ def _verify_chain_local(jsonl_path: str) -> tuple[VerifyResult, list[dict[str, A
     if not path.exists():
         raise FileNotFoundError(f"Session file not found: {path}")
 
-    raw_lines = [ln.strip() for ln in path.read_text().splitlines() if ln.strip()]
+    raw_lines = [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
     if not raw_lines:
         return VerifyResult(
             verdict=Verdict.TAMPERED,
@@ -309,7 +343,7 @@ def _verify_chain_local(jsonl_path: str) -> tuple[VerifyResult, list[dict[str, A
     all_records: list[dict[str, Any]] = []
     for idx, ln in enumerate(raw_lines):
         try:
-            all_records.append(json.loads(ln))
+            record = json.loads(ln)
         except json.JSONDecodeError:
             is_final = idx == len(raw_lines) - 1
             return VerifyResult(
@@ -322,6 +356,17 @@ def _verify_chain_local(jsonl_path: str) -> tuple[VerifyResult, list[dict[str, A
                     else f"malformed JSON at line {idx + 1}"
                 ),
             ), None
+        error = _local_record_error(record)
+        if error is not None:
+            return VerifyResult(
+                verdict=Verdict.TAMPERED,
+                record_count=sum(
+                    r.get("event_type", "ACTION_RECORD") == "ACTION_RECORD" for r in all_records
+                ),
+                session_id=all_records[0].get("session_id") if all_records else None,
+                error=f"malformed record at line {idx + 1}: {error}",
+            ), None
+        all_records.append(record)
 
     session_id = all_records[0].get("session_id")
 

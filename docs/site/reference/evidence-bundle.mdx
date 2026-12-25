@@ -156,7 +156,7 @@ The result of verifying the session's hash chain, with one entry per action reco
   | `tool_name` | The tool that was called |
   | `prev_action_hash` | The `self_hash` of the record before it, `null` for the first |
   | `self_hash` | The record's own hash |
-  | `chain_status` | `verified` when the record checks out, `failed` for the first broken record, and `unverified` for the records after it |
+  | `chain_status` | `verified` when the record checks out, `failed` for the first broken record, and `unverified` for the records after it, or for every record when a line of the session file could not be read and the chain was not checked |
 </ResponseField>
 
 <ResponseField name="replay" type="object">
