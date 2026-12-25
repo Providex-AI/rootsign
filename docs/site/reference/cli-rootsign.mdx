@@ -185,7 +185,7 @@ rootsign export --check bundles/evidence-<session_id>
 | Code | Export | `--check` |
 | --- | --- | --- |
 | `0` | The bundle was written, **whatever the verdict**. Read the first line, or `verification.json`, for the verdict. | Every file matches `manifest.json`. |
-| `1` | Nothing was written. See the errors below. | A file was altered, missing or unexpected, or the folder has no `manifest.json`. |
+| `1` | Nothing was written. See the errors below. | A file was altered, missing or unexpected, or a folder was added. Or the bundle is `UNREADABLE`: it has no usable `manifest.json`, the manifest lists a filename outside the bundle, `manifest.json` or a listed file is a symbolic link, or a file cannot be read. |
 | `3` | A command-line mistake. | A command-line mistake. |
 
 To fail a script on a bad session, run `rootsign verify` first. `export` does not exit non-zero for TAMPERED or INCOMPLETE.

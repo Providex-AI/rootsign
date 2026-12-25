@@ -154,7 +154,7 @@ Hashes, IDs and timestamps stay in the bundle, so the verdict and the chain are 
 | Command | Exit code |
 | --- | --- |
 | `rootsign export` | `0` when the bundle was written, **whatever the verdict**. A TAMPERED session still produces a bundle that records TAMPERED. Read the first line of output, or `verdict` in `manifest.json`, for the verdict. |
-| `rootsign export --check` | `0` when every file matches the manifest. `1` when a file was altered or is missing, or the folder has no `manifest.json` (`✗ UNREADABLE`). |
+| `rootsign export --check` | `0` when every file matches the manifest. `1` when a file was altered or is missing, or a file or folder was added (`✗ ALTERED`). Also `1` when the bundle cannot be checked (`✗ UNREADABLE`): it has no usable `manifest.json`, the manifest lists a filename outside the bundle, `manifest.json` or a listed file is a symbolic link, or a file cannot be read. |
 
 When `rootsign export` cannot read the session (a path that does not exist, an unknown session ID) or the bundle folder already exists, it prints one line starting with `Error:` and exits `1`.
 
