@@ -11,6 +11,7 @@ Every RootSign release, newest first, with the changes that matter when you upgr
   **Fixes**
 
   - `rootsign verify` no longer stalls on a session file with a very large `sequence_number`. The gap check runs before any hash is checked and counted through every missing position, so one record edited to `1000000000000` left `verify --local` running with no verdict. It now works from the records that are present, and such a file reads `TAMPERED` straight away. Verdicts and reported gaps are otherwise unchanged. ([#141](https://github.com/Providex-AI/rootsign/pull/141))
+  - The JSONL backend no longer acknowledges a record it wrote only part of. A short write is now finished before the record is accepted. When a write fails partway, for example because the disk is full, the partial line is removed, so the next record is not appended to it: the session verifies `INCOMPLETE` with the lost record's sequence number, where it verified `TAMPERED` (`malformed JSON`) although nothing was edited. The agent registry, `agents.jsonl`, is written the same way. ([#142](https://github.com/Providex-AI/rootsign/pull/142))
 </Update>
 
 <Update label="v0.7.1" description="December 20, 2026">
