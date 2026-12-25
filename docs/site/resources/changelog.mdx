@@ -7,6 +7,12 @@ keywords: ["changelog", "release notes", "rootsign releases", "upgrade", "v0.7.2
 
 Every RootSign release, newest first, with the changes that matter when you upgrade. Each entry links to the full release notes on GitHub. When changes are merged on `main` but not yet released, an Unreleased entry at the top lists them, and the pages on this site already describe that behaviour with a note naming the release that changed it.
 
+<Update label="Unreleased" description="Merged since v0.7.2">
+  **Packaging**
+
+  - `pip install 'rootsign[crewai]'` no longer skips CrewAI 1.15.53. CrewAI 1.15.54, the newest release, fixed the missing `jinja2` that stopped 1.15.53 from importing, so the exclusion added in 0.7.0 is no longer needed. ([#149](https://github.com/Providex-AI/rootsign/pull/149))
+</Update>
+
 <Update label="v0.7.2" description="December 25, 2026">
   **Verification that holds up against damaged evidence.** `rootsign verify` returns a verdict for an edited or malformed session file instead of stalling or crashing, a JSONL write cut short by a full disk no longer corrupts the record after it, and `rootsign export --check` checks only files inside the bundle. All four fixes were contributed by `fayzkk889`. **When you upgrade:** `rootsign export --check` now fails a bundle with a folder added to it, as it already did for an added file, and refuses a manifest that names a file outside the bundle or a symbolic link. Nothing else changes: no migration, and 0.7.x stays supported.
 
