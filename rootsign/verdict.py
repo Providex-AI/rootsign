@@ -86,19 +86,18 @@ def missing_ranges(sequences: Iterable[int]) -> list[tuple[int, int]]:
     if not present:
         return []
     ranges: list[tuple[int, int]] = []
-    start: int | None = None
-    for candidate in range(1, max(present) + 1):
-        if candidate in present:
-            if start is not None:
-                ranges.append((start, candidate - 1))
-                start = None
-        elif start is None:
-            start = candidate
-    # No trailing run is possible: the loop ends on `max(present)`, which is
-    # present by definition. A record missing from the *end* of a chain is
-    # undetectable from the records alone — the chain cannot know how long it
-    # was meant to be. (SESSION_CLOSE's `total_actions` is the cross-check for
-    # that case, which is why the store logs a warning when it disagrees.)
+    expected = 1
+    # Walk the evidence we have, not every number the file says is missing.
+    # A two-record file can have an arbitrarily large gap. Sorting costs
+    # O(n log n) in records present; enumerating 1..max(sequence) costs O(max).
+    for sequence in sorted(present):
+        if sequence < expected:
+            continue
+        if sequence > expected:
+            ranges.append((expected, sequence - 1))
+        expected = sequence + 1
+    # The final length still comes from the seal: the records alone cannot
+    # reveal a missing tail.
     return ranges
 
 
