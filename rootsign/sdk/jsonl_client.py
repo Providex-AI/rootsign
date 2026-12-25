@@ -65,6 +65,7 @@ from rootsign.seal import ACTION_SEAL_FIELDS, compute_seal, jsonl_session_facts,
 from rootsign.ingest.idempotency import IdempotencyStore
 from rootsign.ingest.schemas import ErrorCode, EventType, IngestResponse
 from rootsign.sdk.client import IngestClient, _FailsOnRecordLoss
+from rootsign.sdk._file_io import write_all
 
 logger = logging.getLogger("rootsign.sdk.jsonl_client")
 
@@ -297,11 +298,12 @@ class JsonlIngestClient(_FailsOnRecordLoss, IngestClient):
         path = self._session_path(session_id)
         path.parent.mkdir(parents=True, exist_ok=True)
         line = json.dumps(record, ensure_ascii=True, separators=(",", ":")) + "\n"
-        # O_APPEND makes each write atomic w.r.t. other appends; fsync per policy
-        # so a crash never loses a chain-critical link to the page cache.
+        # O_APPEND plus the single-writer contract keeps appends in order,
+        # including when the OS requires several writes for one line; fsync per
+        # policy so a crash never loses a chain-critical link to the page cache.
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         try:
-            os.write(fd, line.encode("utf-8"))
+            write_all(fd, line.encode("utf-8"))
             if do_fsync:
                 os.fsync(fd)
         finally:
