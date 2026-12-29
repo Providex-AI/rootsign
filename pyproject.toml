@@ -56,10 +56,7 @@ dev = [
 # `rootsign-admin sync`. The core install stays four dependencies.
 cloud = ["httpx>=0.27,<1.0"]
 langgraph = ["langgraph>=0.2"]
-# 1.15.53 cannot be imported: it dropped `instructor`, which was the only
-# thing installing `jinja2`, and `import crewai` still imports `jinja2`.
-# Drop the exclusion once a fixed release is the newest.
-crewai = ["crewai>=0.95,!=1.15.53"]
+crewai = ["crewai>=0.95"]
 # MCP interception (ADR-010). Optional — the core SDK imports with zero MCP
 # deps; rootsign/mcp/* imports these lazily inside functions.
 mcp = [
